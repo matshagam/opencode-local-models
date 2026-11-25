@@ -102,7 +102,7 @@ export function blockElement({
           jsx("text", {
             wrapMode: "none",
             children: ("  " + agent.summary).replaceAll(" ", "\u00A0"),
-            fg: colors[agent.tone] ?? colors.muted,
+            fg: colors.muted,
           }),
           ...(agent.expanded
             ? agent.details.map((line) =>

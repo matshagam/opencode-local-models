@@ -1,9 +1,11 @@
 // Данные о работе агентов по локальной модели. Источник тот же, что у
 // виджета Agents: ctx.data.session (список сессий, их статус и сообщения).
 
-const BREATH = [".", "o", "O", "o"];
+// Крутящаяся звёздочка вместо точки: видно, что работа идёт.
+const SPIN = ["✶", "✷", "✸", "✹"];
 const ROLE_MAX = 10;
-const SEEN_LIMIT = 3;
+// Одна строка на модель: текущая работа или последняя задача.
+const SEEN_LIMIT = 1;
 
 function fit(value, max) {
   const text = String(value ?? "");
@@ -21,20 +23,9 @@ export function taskOf(session) {
   return String(session.title ?? "").replace(/\s*\(@[^\s()]+\s+subagent\)\s*$/, "");
 }
 
-// Текущий или последний использованный инструмент.
+// Текущий или последний использованный инструмент: только имя.
 export function toolOf(part) {
-  if (!part) return "";
-  const input = part.state?.status === "streaming" ? {} : (part.state?.input ?? {});
-  const detail =
-    input.command ??
-    input.description ??
-    input.filePath ??
-    input.path ??
-    input.pattern ??
-    input.query ??
-    input.url ??
-    "";
-  return detail ? `${part.name} ${String(detail)}` : part.name;
+  return part?.name ?? "";
 }
 
 function tokensOf(message) {
@@ -67,8 +58,8 @@ export function formatDuration(ms) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function breathing(tick) {
-  return BREATH[Math.abs(Math.floor(tick)) % BREATH.length];
+export function spinning(tick) {
+  return SPIN[Math.abs(Math.floor(tick)) % SPIN.length];
 }
 
 function lastAssistant(messages) {
@@ -105,8 +96,6 @@ function modelNameOf(session, assistant) {
   return String(id).split("/").pop().toLowerCase();
 }
 
-const TONE = { tool: "warn", thinking: "success", done: "muted", idle: "muted" };
-
 function sameName(value, candidates) {
   if (!value) return null;
   return candidates.find((name) => name.toLowerCase() === value) ?? null;
@@ -114,7 +103,9 @@ function sameName(value, candidates) {
 
 // Собирает строки агентов, сгруппированные по имени модели.
 // serverNames — имена запущенных локальных моделей (alias из --alias).
-export async function collectAgents({ ctx, serverNames, attempted }) {
+// since — время старта плагина: работа до него не показывается, поэтому после
+// рестарта TUI блок пуст, пока не начнётся новая задача.
+export async function collectAgents({ ctx, serverNames, attempted, since }) {
   const groups = new Map();
   let sessions;
   try {
@@ -159,6 +150,9 @@ export async function collectAgents({ ctx, serverNames, attempted }) {
         /* без сообщений покажем только роль */
       }
     }
+    const updatedAt = session.time?.updated ?? 0;
+    if (!running && updatedAt < since) continue;
+
     const assistant = lastAssistant(messages);
     const modelName = sameName(modelNameOf(session, assistant), serverNames);
     if (!modelName) continue;
@@ -175,13 +169,12 @@ export async function collectAgents({ ctx, serverNames, attempted }) {
       role: roleOf(session),
       task: taskOf(session),
       status,
-      tone: TONE[status] ?? "muted",
       running,
       tokens: tokensOf(assistant),
       startedAt,
       endedAt,
       tool: toolOf(tool.part),
-      updatedAt: session.time?.updated ?? startedAt,
+      updatedAt: updatedAt || startedAt,
     };
     const list = groups.get(modelName) ?? [];
     list.push(entry);
@@ -200,7 +193,7 @@ export async function collectAgents({ ctx, serverNames, attempted }) {
 
 // Строка агента для сайдбара: "- [fixer] tool 3k 00:29".
 export function formatAgentRow(entry, { now, tick, expanded }) {
-  const marker = entry.running ? breathing(tick) : "-";
+  const marker = entry.running ? spinning(tick) : "-";
   const duration = formatDuration((entry.running ? now : (entry.endedAt ?? now)) - entry.startedAt);
   const summary = `${marker} [${entry.role}] ${entry.status} ${formatTokens(
     entry.tokens
@@ -208,7 +201,6 @@ export function formatAgentRow(entry, { now, tick, expanded }) {
   return {
     key: entry.key,
     summary,
-    tone: entry.tone,
     expanded,
     details: [
       entry.task ? fit(entry.task, 32) : null,

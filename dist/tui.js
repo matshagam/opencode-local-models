@@ -248,9 +248,9 @@ async function unload(config) {
 }
 
 // src/agents.js
-var BREATH = [".", "o", "O", "o"];
+var SPIN = ["\u2736", "\u2737", "\u2738", "\u2739"];
 var ROLE_MAX = 10;
-var SEEN_LIMIT = 3;
+var SEEN_LIMIT = 1;
 function fit(value, max) {
   const text = String(value ?? "");
   return text.length > max ? `${text.slice(0, max - 1)}~` : text;
@@ -263,10 +263,7 @@ function taskOf(session) {
   return String(session.title ?? "").replace(/\s*\(@[^\s()]+\s+subagent\)\s*$/, "");
 }
 function toolOf(part) {
-  if (!part) return "";
-  const input = part.state?.status === "streaming" ? {} : part.state?.input ?? {};
-  const detail = input.command ?? input.description ?? input.filePath ?? input.path ?? input.pattern ?? input.query ?? input.url ?? "";
-  return detail ? `${part.name} ${String(detail)}` : part.name;
+  return part?.name ?? "";
 }
 function tokensOf(message) {
   if (!message) return null;
@@ -289,8 +286,8 @@ function formatDuration(ms) {
   if (hours > 0) return `${hours}h${String(minutes).padStart(2, "0")}m`;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
-function breathing(tick) {
-  return BREATH[Math.abs(Math.floor(tick)) % BREATH.length];
+function spinning(tick) {
+  return SPIN[Math.abs(Math.floor(tick)) % SPIN.length];
 }
 function lastAssistant(messages) {
   return messages.findLast((message) => message.type === "assistant") ?? null;
@@ -319,12 +316,11 @@ function modelNameOf(session, assistant) {
   const id = assistant?.model?.id ?? session.model?.id ?? "";
   return String(id).split("/").pop().toLowerCase();
 }
-var TONE = { tool: "warn", thinking: "success", done: "muted", idle: "muted" };
 function sameName(value, candidates) {
   if (!value) return null;
   return candidates.find((name) => name.toLowerCase() === value) ?? null;
 }
-async function collectAgents({ ctx, serverNames, attempted }) {
+async function collectAgents({ ctx, serverNames, attempted, since }) {
   const groups = /* @__PURE__ */ new Map();
   let sessions;
   try {
@@ -364,6 +360,8 @@ async function collectAgents({ ctx, serverNames, attempted }) {
       } catch {
       }
     }
+    const updatedAt = session.time?.updated ?? 0;
+    if (!running && updatedAt < since) continue;
     const assistant = lastAssistant(messages);
     const modelName = sameName(modelNameOf(session, assistant), serverNames);
     if (!modelName) continue;
@@ -377,13 +375,12 @@ async function collectAgents({ ctx, serverNames, attempted }) {
       role: roleOf(session),
       task: taskOf(session),
       status,
-      tone: TONE[status] ?? "muted",
       running,
       tokens: tokensOf(assistant),
       startedAt,
       endedAt,
       tool: toolOf(tool.part),
-      updatedAt: session.time?.updated ?? startedAt
+      updatedAt: updatedAt || startedAt
     };
     const list = groups.get(modelName) ?? [];
     list.push(entry);
@@ -399,7 +396,7 @@ async function collectAgents({ ctx, serverNames, attempted }) {
   return groups;
 }
 function formatAgentRow(entry, { now, tick, expanded }) {
-  const marker = entry.running ? breathing(tick) : "-";
+  const marker = entry.running ? spinning(tick) : "-";
   const duration = formatDuration((entry.running ? now : entry.endedAt ?? now) - entry.startedAt);
   const summary = `${marker} [${entry.role}] ${entry.status} ${formatTokens(
     entry.tokens
@@ -407,7 +404,6 @@ function formatAgentRow(entry, { now, tick, expanded }) {
   return {
     key: entry.key,
     summary,
-    tone: entry.tone,
     expanded,
     details: [
       entry.task ? fit(entry.task, 32) : null,
@@ -507,7 +503,7 @@ function blockElement({
           jsx("text", {
             wrapMode: "none",
             children: ("  " + agent.summary).replaceAll(" ", "\xA0"),
-            fg: colors[agent.tone] ?? colors.muted
+            fg: colors.muted
           }),
           ...agent.expanded ? agent.details.map(
             (line) => jsx("text", {
@@ -589,6 +585,7 @@ var tui_default = define({
     const [expanded, setExpanded] = createSignal({});
     const [tick, setTick] = createSignal(0);
     const attempted = /* @__PURE__ */ new Set();
+    const since = Date.now();
     let errorTimer = null;
     const isExpanded = (key) => Boolean(expanded()[key]);
     const toggleExpanded = (key) => setExpanded((map) => ({ ...map, [key]: !map[key] }));
@@ -635,7 +632,8 @@ var tui_default = define({
         const groups = await collectAgents({
           ctx,
           serverNames: servers.map((server) => server.name),
-          attempted
+          attempted,
+          since
         });
         setAgentGroups(groups);
       } catch (err) {

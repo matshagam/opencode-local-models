@@ -13,7 +13,7 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
 ▼ Local server
 • qwen3-coder-30b-a3b-instruct
   9.8G · ctx 12k · :1234 · ready
-  o [fixer] tool 5k 03:16
+  ✷ [fixer] tool 5k 03:16
     agent row live test
     tool: shell
 ↓ qwen3-0.6b
@@ -24,12 +24,17 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
 - `↓` / `↑` — draft model embedded in another model's process; no own stats,
   no click. The arrow points at the owner row.
 
-Under a running model the block lists up to three sessions that work on it:
-marker (breathing while running, `-` otherwise), `[role]`, status, tokens and
-duration. Status is `tool` while a tool call runs, `thinking` while the model
-streams, `done` when the last answer finished, `idle` otherwise. Click such a
-row to expand the task title and the current (or last) tool; click again to
-collapse. When no session uses the model, nothing is added.
+Under a running model the block shows one row: the session that is working on
+it now, or the most recent one. The marker is a spinning star while the session
+runs and `-` afterwards, followed by `[role]`, status, tokens and duration.
+Status is `tool` while a tool call runs, `thinking` while the model streams,
+`done` when the last answer finished, `idle` otherwise. Click the row to expand
+the task title and the name of the current (or last) tool; click again to
+collapse. The row uses the same muted color as the rest of the details.
+
+Work that happened before the plugin started is not shown: after a TUI restart
+the block is empty until a new task begins. When no session uses the model,
+nothing is added.
 
 The detail line ends with the `/health` state: `ready`, `загрузка` (llama.cpp
 answers 503 while the model is being mapped into memory), `http <code>` or

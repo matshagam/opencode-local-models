@@ -35,6 +35,8 @@ export default define({
     const [expanded, setExpanded] = createSignal({});
     const [tick, setTick] = createSignal(0);
     const attempted = new Set();
+    // Работа до старта плагина не показывается: после рестарта блок пуст.
+    const since = Date.now();
     let errorTimer = null;
 
     const isExpanded = (key) => Boolean(expanded()[key]);
@@ -89,6 +91,7 @@ export default define({
           ctx,
           serverNames: servers.map((server) => server.name),
           attempted,
+          since,
         });
         setAgentGroups(groups);
       } catch (err) {
