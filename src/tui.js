@@ -14,11 +14,11 @@ import {
 } from "./servers.js";
 import { fitName, run, sameModel } from "./util.js";
 import * as launchd from "./launchd.js";
-import { collectAgents, formatAgentRow } from "./agents.js";
+import { collectAgents, formatAgentRow, blinking } from "./agents.js";
 import { blockElement, fallbackElement, logElement } from "./ui.js";
 
 const ERROR_TTL_MS = 10_000;
-const TICK_MS = 1000;
+const TICK_MS = 300;
 
 export default define({
   id: "local-models",
@@ -31,17 +31,11 @@ export default define({
     });
     const [error, setError] = createSignal(null);
     const [agentGroups, setAgentGroups] = createSignal(new Map());
-    // Свёрнутость строк агентов живёт в памяти: это состояния запуска, не настройка.
-    const [expanded, setExpanded] = createSignal({});
     const [tick, setTick] = createSignal(0);
     const attempted = new Set();
     // Работа до старта плагина не показывается: после рестарта блок пуст.
     const since = Date.now();
     let errorTimer = null;
-
-    const isExpanded = (key) => Boolean(expanded()[key]);
-    const toggleExpanded = (key) =>
-      setExpanded((map) => ({ ...map, [key]: !map[key] }));
 
     function fail(message) {
       setError(String(message));
@@ -231,15 +225,7 @@ export default define({
         groups.get(server.name) ??
         groups.get(String(server.name).toLowerCase()) ??
         [];
-      // Читаем tick, чтобы время и «дыхание» обновлялись между опросами.
-      const currentTick = tick();
-      return list.map((entry) =>
-        formatAgentRow(entry, {
-          now,
-          tick: currentTick,
-          expanded: isExpanded(entry.key),
-        })
-      );
+      return list.map((entry) => formatAgentRow(entry, { now }));
     }
 
     function formatRows(input) {
@@ -276,6 +262,10 @@ export default define({
           runningServer &&
           (sameModel(activeModel, runningServer.name) || sameModel(activeModel, runningServer.model));
 
+        // Пока на модели идёт задача, её кружок мигает.
+        const agents = runningServer ? agentRowsFor(runningServer) : [];
+        const busy = agents.some((agent) => agent.running);
+
         rows.push({
           kind: "model",
           model,
@@ -283,10 +273,10 @@ export default define({
           active: Boolean(isActive),
           nested,
           draftUp: Boolean(draftOwner),
-          marker,
+          marker: busy ? blinking(tick()) : marker,
           name: fitName(model.name, config.nameMax),
           detail: runningServer ? serverDetail(runningServer) : nested ? null : "не запущена",
-          agents: runningServer ? agentRowsFor(runningServer) : [],
+          agents,
         });
       }
 
@@ -354,7 +344,6 @@ export default define({
             onRow: (model) => {
               toggleModel(model).catch((err) => fail(err?.message ?? err));
             },
-            onAgent: (key) => toggleExpanded(key),
             onView: (key) => {
               try {
                 ctx.ui.router.navigate({ type: "session", sessionID: key });

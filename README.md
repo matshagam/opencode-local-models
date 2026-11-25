@@ -13,9 +13,7 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
 ▼ Local server
 • qwen3-coder-30b-a3b-instruct
   9.8G · ctx 12k · :1234 · ready
-  • [fixer] tool 5k 03:16        [view]
-    agent row live test
-    tool: shell
+  [fixer] shell 00:29              [view]
 ↓ qwen3-0.6b
 ```
 
@@ -24,16 +22,14 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
 - `↓` / `↑` — draft model embedded in another model's process; no own stats,
   no click. The arrow points at the owner row.
 
-Under a running model the block shows one row: the session that is working on
-it now, or the most recent one. The marker is the same grey dot as next to the
-model name, blinking while the session runs and `-` afterwards, followed by
-`[role]`, status, tokens and duration.
-Status is `tool` while a tool call runs, `thinking` while the model streams,
-`done` when the last answer finished, `idle` otherwise. Click the row to expand
-the task title and the name of the current (or last) tool; click again to
-collapse. The row uses the same muted color as the rest of the details.
-`[view]` on the right opens the session in the main pane, the same way the
-Agents widget does.
+Under a running model the block shows one row for the session working on it
+now, or the most recent one: `[role]`, status and duration, with `[view]` at the
+right edge to open that session. While a task runs, the model's own dot blinks
+every 300 ms. The text uses the same muted color as the rest of the details.
+
+Status is the tool name while a tool call runs (`shell`, `read`, …), `think`
+while the model streams, `done` when the last answer finished, `idle`
+otherwise.
 
 Work that happened before the plugin started is not shown: after a TUI restart
 the block is empty until a new task begins. When no session uses the model,

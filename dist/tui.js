@@ -259,23 +259,8 @@ function roleOf(session) {
   const fromTitle = (session.title ?? "").match(/\(@([^\s()]+)\s+subagent\)\s*$/)?.[1];
   return fit(fromTitle ?? session.agent ?? "agent", ROLE_MAX);
 }
-function taskOf(session) {
-  return String(session.title ?? "").replace(/\s*\(@[^\s()]+\s+subagent\)\s*$/, "");
-}
 function toolOf(part) {
   return part?.name ?? "";
-}
-function tokensOf(message) {
-  if (!message) return null;
-  const usage = message.tokens;
-  if (!usage || !(usage.output > 0)) return null;
-  return (usage.input ?? 0) + (usage.output ?? 0) + (usage.reasoning ?? 0) + (usage.cache?.read ?? 0) + (usage.cache?.write ?? 0);
-}
-function formatTokens(value) {
-  if (value === null || value === void 0) return "-";
-  if (value >= 1e6) return `${Math.round(value / 1e6)}m`;
-  if (value >= 1e3) return `${Math.round(value / 1e3)}k`;
-  return String(value);
 }
 function formatDuration(ms) {
   if (ms === null || ms === void 0 || !Number.isFinite(ms) || ms < 0) return "-";
@@ -373,10 +358,8 @@ async function collectAgents({ ctx, serverNames, attempted, since }) {
       key: session.id,
       modelName,
       role: roleOf(session),
-      task: taskOf(session),
       status,
       running,
-      tokens: tokensOf(assistant),
       startedAt,
       endedAt,
       tool: toolOf(tool.part),
@@ -395,20 +378,18 @@ async function collectAgents({ ctx, serverNames, attempted, since }) {
   }
   return groups;
 }
-function formatAgentRow(entry, { now, tick, expanded }) {
-  const marker = entry.running ? blinking(tick) : "-";
+var STATUS_MAX = 14;
+function statusLabel(entry) {
+  if (entry.status === "tool") return fit(entry.tool || "tool", STATUS_MAX);
+  if (entry.status === "thinking") return "think";
+  return entry.status;
+}
+function formatAgentRow(entry, { now }) {
   const duration = formatDuration((entry.running ? now : entry.endedAt ?? now) - entry.startedAt);
-  const summary = `${marker} [${entry.role}] ${entry.status} ${formatTokens(
-    entry.tokens
-  )} ${duration}`;
   return {
     key: entry.key,
-    summary,
-    expanded,
-    details: [
-      entry.task ? fit(entry.task, 32) : null,
-      entry.tool ? `tool: ${fit(entry.tool, 30)}` : null
-    ].filter(Boolean)
+    running: entry.running,
+    summary: `[${entry.role}] ${statusLabel(entry)} ${duration}`
   };
 }
 
@@ -432,7 +413,6 @@ function blockElement({
   rows,
   onToggle,
   onRow,
-  onAgent,
   onView
 }) {
   const colors = palette(theme);
@@ -497,46 +477,25 @@ function blockElement({
     });
     const agentParts = (row.agents ?? []).map(
       (agent) => jsx("box", {
-        flexDirection: "column",
+        flexDirection: "row",
+        justifyContent: "space-between",
+        width: "100%",
         gap: 0,
         children: [
+          jsx("text", {
+            wrapMode: "none",
+            children: ("  " + agent.summary).replaceAll(" ", "\xA0"),
+            fg: colors.muted
+          }),
+          // [view] открывает сессию, как в виджете Agents.
           jsx("box", {
             flexDirection: "row",
-            justifyContent: "space-between",
-            width: "100%",
             gap: 0,
+            onMouseDown: () => onView?.(agent.key),
             children: [
-              jsx("box", {
-                flexDirection: "row",
-                gap: 0,
-                onMouseDown: () => onAgent?.(agent.key),
-                children: [
-                  jsx("text", {
-                    wrapMode: "none",
-                    children: ("  " + agent.summary).replaceAll(" ", "\xA0"),
-                    fg: colors.muted
-                  })
-                ]
-              }),
-              // [view] открывает сессию, как в виджете Agents.
-              jsx("box", {
-                flexDirection: "row",
-                gap: 0,
-                onMouseDown: () => onView?.(agent.key),
-                children: [
-                  jsx("text", { wrapMode: "none", children: "[view]", fg: colors.muted }),
-                  jsx("text", { wrapMode: "none", children: " " })
-                ]
-              })
+              jsx("text", { wrapMode: "none", children: "[view]", fg: colors.muted })
             ]
-          }),
-          ...agent.expanded ? agent.details.map(
-            (line) => jsx("text", {
-              wrapMode: "none",
-              children: ("    " + line).replaceAll(" ", "\xA0"),
-              fg: colors.muted
-            })
-          ) : []
+          })
         ]
       })
     );
@@ -595,7 +554,7 @@ function logElement({ theme, title, lines }) {
 
 // src/tui.js
 var ERROR_TTL_MS = 1e4;
-var TICK_MS = 1e3;
+var TICK_MS = 300;
 var tui_default = define({
   id: "local-models",
   setup(ctx) {
@@ -607,13 +566,10 @@ var tui_default = define({
     });
     const [error, setError] = createSignal(null);
     const [agentGroups, setAgentGroups] = createSignal(/* @__PURE__ */ new Map());
-    const [expanded, setExpanded] = createSignal({});
     const [tick, setTick] = createSignal(0);
     const attempted = /* @__PURE__ */ new Set();
     const since = Date.now();
     let errorTimer = null;
-    const isExpanded = (key) => Boolean(expanded()[key]);
-    const toggleExpanded = (key) => setExpanded((map) => ({ ...map, [key]: !map[key] }));
     function fail(message) {
       setError(String(message));
       if (errorTimer) clearTimeout(errorTimer);
@@ -779,14 +735,7 @@ var tui_default = define({
       const now = Date.now();
       const groups = agentGroups();
       const list = groups.get(server.name) ?? groups.get(String(server.name).toLowerCase()) ?? [];
-      const currentTick = tick();
-      return list.map(
-        (entry) => formatAgentRow(entry, {
-          now,
-          tick: currentTick,
-          expanded: isExpanded(entry.key)
-        })
-      );
+      return list.map((entry) => formatAgentRow(entry, { now }));
     }
     function formatRows(input) {
       const snap = snapshot();
@@ -813,6 +762,8 @@ var tui_default = define({
         const ownerIndex = nested ? models.findIndex((m) => m.file === draftOwner.model) : -1;
         const marker = nested ? ownerIndex !== -1 && ownerIndex < i ? "\u2191" : "\u2193" : "\u2022";
         const isActive = runningServer && (sameModel(activeModel, runningServer.name) || sameModel(activeModel, runningServer.model));
+        const agents = runningServer ? agentRowsFor(runningServer) : [];
+        const busy = agents.some((agent) => agent.running);
         rows.push({
           kind: "model",
           model,
@@ -820,10 +771,10 @@ var tui_default = define({
           active: Boolean(isActive),
           nested,
           draftUp: Boolean(draftOwner),
-          marker,
+          marker: busy ? blinking(tick()) : marker,
           name: fitName(model.name, config.nameMax),
           detail: runningServer ? serverDetail(runningServer) : nested ? null : "\u043D\u0435 \u0437\u0430\u043F\u0443\u0449\u0435\u043D\u0430",
-          agents: runningServer ? agentRowsFor(runningServer) : []
+          agents
         });
       }
       if (snap.portBusy) {
@@ -878,7 +829,6 @@ var tui_default = define({
             onRow: (model) => {
               toggleModel(model).catch((err) => fail(err?.message ?? err));
             },
-            onAgent: (key) => toggleExpanded(key),
             onView: (key) => {
               try {
                 ctx.ui.router.navigate({ type: "session", sessionID: key });

@@ -21,7 +21,6 @@ export function blockElement({
   rows,
   onToggle,
   onRow,
-  onAgent,
   onView,
 }) {
   const colors = palette(theme);
@@ -94,52 +93,28 @@ export function blockElement({
       ],
     });
 
-    // Как в виджете Agents: строка-заголовок с двумя зонами клика, а
-    // раскрытые подробности лежат ниже и кликов не перехватывают.
+    // Строка агента: статус слева, [view] прибит к правому краю.
     const agentParts = (row.agents ?? []).map((agent) =>
       jsx("box", {
-        flexDirection: "column",
+        flexDirection: "row",
+        justifyContent: "space-between",
+        width: "100%",
         gap: 0,
         children: [
+          jsx("text", {
+            wrapMode: "none",
+            children: ("  " + agent.summary).replaceAll(" ", "\u00A0"),
+            fg: colors.muted,
+          }),
+          // [view] открывает сессию, как в виджете Agents.
           jsx("box", {
             flexDirection: "row",
-            justifyContent: "space-between",
-            width: "100%",
             gap: 0,
+            onMouseDown: () => onView?.(agent.key),
             children: [
-              jsx("box", {
-                flexDirection: "row",
-                gap: 0,
-                onMouseDown: () => onAgent?.(agent.key),
-                children: [
-                  jsx("text", {
-                    wrapMode: "none",
-                    children: ("  " + agent.summary).replaceAll(" ", "\u00A0"),
-                    fg: colors.muted,
-                  }),
-                ],
-              }),
-              // [view] открывает сессию, как в виджете Agents.
-              jsx("box", {
-                flexDirection: "row",
-                gap: 0,
-                onMouseDown: () => onView?.(agent.key),
-                children: [
-                  jsx("text", { wrapMode: "none", children: "[view]", fg: colors.muted }),
-                  jsx("text", { wrapMode: "none", children: " " }),
-                ],
-              }),
+              jsx("text", { wrapMode: "none", children: "[view]", fg: colors.muted }),
             ],
           }),
-          ...(agent.expanded
-            ? agent.details.map((line) =>
-                jsx("text", {
-                  wrapMode: "none",
-                  children: ("    " + line).replaceAll(" ", "\u00A0"),
-                  fg: colors.muted,
-                })
-              )
-            : []),
         ],
       })
     );

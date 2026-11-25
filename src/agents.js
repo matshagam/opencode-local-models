@@ -18,34 +18,9 @@ export function roleOf(session) {
   return fit(fromTitle ?? session.agent ?? "agent", ROLE_MAX);
 }
 
-// Название задачи — заголовок сессии без служебного суффикса.
-export function taskOf(session) {
-  return String(session.title ?? "").replace(/\s*\(@[^\s()]+\s+subagent\)\s*$/, "");
-}
-
 // Текущий или последний использованный инструмент: только имя.
 export function toolOf(part) {
   return part?.name ?? "";
-}
-
-function tokensOf(message) {
-  if (!message) return null;
-  const usage = message.tokens;
-  if (!usage || !(usage.output > 0)) return null;
-  return (
-    (usage.input ?? 0) +
-    (usage.output ?? 0) +
-    (usage.reasoning ?? 0) +
-    (usage.cache?.read ?? 0) +
-    (usage.cache?.write ?? 0)
-  );
-}
-
-export function formatTokens(value) {
-  if (value === null || value === undefined) return "-";
-  if (value >= 1e6) return `${Math.round(value / 1e6)}m`;
-  if (value >= 1000) return `${Math.round(value / 1000)}k`;
-  return String(value);
 }
 
 export function formatDuration(ms) {
@@ -167,10 +142,8 @@ export async function collectAgents({ ctx, serverNames, attempted, since }) {
       key: session.id,
       modelName,
       role: roleOf(session),
-      task: taskOf(session),
       status,
       running,
-      tokens: tokensOf(assistant),
       startedAt,
       endedAt,
       tool: toolOf(tool.part),
@@ -191,20 +164,21 @@ export async function collectAgents({ ctx, serverNames, attempted, since }) {
   return groups;
 }
 
-// Строка агента для сайдбара: "• [fixer] tool 3k 00:29".
-export function formatAgentRow(entry, { now, tick, expanded }) {
-  const marker = entry.running ? blinking(tick) : "-";
+const STATUS_MAX = 14;
+
+// Для tool показываем имя инструмента: "shell", "read", "edit".
+function statusLabel(entry) {
+  if (entry.status === "tool") return fit(entry.tool || "tool", STATUS_MAX);
+  if (entry.status === "thinking") return "think";
+  return entry.status;
+}
+
+// Строка агента для сайдбара: "[fixer] think 00:29".
+export function formatAgentRow(entry, { now }) {
   const duration = formatDuration((entry.running ? now : (entry.endedAt ?? now)) - entry.startedAt);
-  const summary = `${marker} [${entry.role}] ${entry.status} ${formatTokens(
-    entry.tokens
-  )} ${duration}`;
   return {
     key: entry.key,
-    summary,
-    expanded,
-    details: [
-      entry.task ? fit(entry.task, 32) : null,
-      entry.tool ? `tool: ${fit(entry.tool, 30)}` : null,
-    ].filter(Boolean),
+    running: entry.running,
+    summary: `[${entry.role}] ${statusLabel(entry)} ${duration}`,
   };
 }
