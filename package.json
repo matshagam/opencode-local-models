@@ -1,16 +1,20 @@
 {
-  "name": "opencode-local-models",
+  "name": "@matshagam/opencode-local-models",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "OpenCode TUI sidebar plugin for local llama.cpp models: live server state, start/stop, draft models",
   "license": "MIT",
+  "author": "matshagam",
   "keywords": [
     "opencode",
     "opencode-plugin",
     "tui",
     "llama.cpp",
-    "local-llm"
+    "local-llm",
+    "llama-server"
+  ],
+  "os": [
+    "darwin"
   ],
   "exports": {
     ".": "./dist/tui.js",
@@ -21,9 +25,13 @@
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "esbuild src/tui.js --bundle --format=esm --platform=node --external:solid-js --external:@opencode/* --external:@opentui/* --outfile=dist/tui.js",
-    "watch": "npm run build -- --watch"
+    "watch": "npm run build -- --watch",
+    "prepublishOnly": "npm run build"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"
