@@ -18,7 +18,7 @@ import { collectAgents, formatAgentRow, blinking } from "./agents.js";
 import { blockElement, fallbackElement, logElement } from "./ui.js";
 
 const ERROR_TTL_MS = 10_000;
-const TICK_MS = 300;
+const TICK_MS = 400;
 
 export default define({
   id: "local-models",

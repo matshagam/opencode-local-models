@@ -13,7 +13,7 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
 ▼ Local server
 • qwen3-coder-30b-a3b-instruct
   9.8G · ctx 12k · :1234 · ready
-  [fixer] shell 00:29              [view]
+  [fixer] shell 5k 00:29           [view]
 ↓ qwen3-0.6b
 ```
 
@@ -23,9 +23,9 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
   no click. The arrow points at the owner row.
 
 Under a running model the block shows one row for the session working on it
-now, or the most recent one: `[role]`, status and duration, with `[view]` at the
+now, or the most recent one: `[role]`, status, tokens and duration, with `[view]` at the
 right edge to open that session. While a task runs, the model's own dot blinks
-every 300 ms. The text uses the same muted color as the rest of the details.
+every 400 ms. The text uses the same muted color as the rest of the details.
 
 Status is the tool name while a tool call runs (`shell`, `read`, …), `think`
 while the model streams, `done` when the last answer finished, `idle`

@@ -23,6 +23,26 @@ export function toolOf(part) {
   return part?.name ?? "";
 }
 
+function tokensOf(message) {
+  if (!message) return null;
+  const usage = message.tokens;
+  if (!usage || !(usage.output > 0)) return null;
+  return (
+    (usage.input ?? 0) +
+    (usage.output ?? 0) +
+    (usage.reasoning ?? 0) +
+    (usage.cache?.read ?? 0) +
+    (usage.cache?.write ?? 0)
+  );
+}
+
+export function formatTokens(value) {
+  if (value === null || value === undefined) return "-";
+  if (value >= 1e6) return `${Math.round(value / 1e6)}m`;
+  if (value >= 1000) return `${Math.round(value / 1000)}k`;
+  return String(value);
+}
+
 export function formatDuration(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return "-";
   const total = Math.floor(ms / 1000);
@@ -144,6 +164,7 @@ export async function collectAgents({ ctx, serverNames, attempted, since }) {
       role: roleOf(session),
       status,
       running,
+      tokens: tokensOf(assistant),
       startedAt,
       endedAt,
       tool: toolOf(tool.part),
@@ -164,7 +185,7 @@ export async function collectAgents({ ctx, serverNames, attempted, since }) {
   return groups;
 }
 
-const STATUS_MAX = 14;
+const STATUS_MAX = 8;
 
 // Для tool показываем имя инструмента: "shell", "read", "edit".
 function statusLabel(entry) {
@@ -179,6 +200,8 @@ export function formatAgentRow(entry, { now }) {
   return {
     key: entry.key,
     running: entry.running,
-    summary: `[${entry.role}] ${statusLabel(entry)} ${duration}`,
+    summary: `[${entry.role}] ${statusLabel(entry)} ${formatTokens(
+      entry.tokens
+    )} ${duration}`,
   };
 }

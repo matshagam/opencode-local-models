@@ -262,6 +262,18 @@ function roleOf(session) {
 function toolOf(part) {
   return part?.name ?? "";
 }
+function tokensOf(message) {
+  if (!message) return null;
+  const usage = message.tokens;
+  if (!usage || !(usage.output > 0)) return null;
+  return (usage.input ?? 0) + (usage.output ?? 0) + (usage.reasoning ?? 0) + (usage.cache?.read ?? 0) + (usage.cache?.write ?? 0);
+}
+function formatTokens(value) {
+  if (value === null || value === void 0) return "-";
+  if (value >= 1e6) return `${Math.round(value / 1e6)}m`;
+  if (value >= 1e3) return `${Math.round(value / 1e3)}k`;
+  return String(value);
+}
 function formatDuration(ms) {
   if (ms === null || ms === void 0 || !Number.isFinite(ms) || ms < 0) return "-";
   const total = Math.floor(ms / 1e3);
@@ -360,6 +372,7 @@ async function collectAgents({ ctx, serverNames, attempted, since }) {
       role: roleOf(session),
       status,
       running,
+      tokens: tokensOf(assistant),
       startedAt,
       endedAt,
       tool: toolOf(tool.part),
@@ -378,7 +391,7 @@ async function collectAgents({ ctx, serverNames, attempted, since }) {
   }
   return groups;
 }
-var STATUS_MAX = 14;
+var STATUS_MAX = 8;
 function statusLabel(entry) {
   if (entry.status === "tool") return fit(entry.tool || "tool", STATUS_MAX);
   if (entry.status === "thinking") return "think";
@@ -389,7 +402,9 @@ function formatAgentRow(entry, { now }) {
   return {
     key: entry.key,
     running: entry.running,
-    summary: `[${entry.role}] ${statusLabel(entry)} ${duration}`
+    summary: `[${entry.role}] ${statusLabel(entry)} ${formatTokens(
+      entry.tokens
+    )} ${duration}`
   };
 }
 
@@ -554,7 +569,7 @@ function logElement({ theme, title, lines }) {
 
 // src/tui.js
 var ERROR_TTL_MS = 1e4;
-var TICK_MS = 300;
+var TICK_MS = 400;
 var tui_default = define({
   id: "local-models",
   setup(ctx) {
