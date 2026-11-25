@@ -52,7 +52,10 @@ export async function probeHealth(server, timeoutMs = 900) {
     const res = await fetch(`http://${server.host}:${server.port}/health`, {
       signal: controller.signal,
     });
-    return res.ok ? "ready" : `http ${res.status}`;
+    if (res.ok) return "ready";
+    // llama.cpp отвечает 503, пока модель грузится в память
+    if (res.status === 503) return "загрузка";
+    return `http ${res.status}`;
   } catch {
     return "no answer";
   } finally {

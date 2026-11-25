@@ -32,6 +32,17 @@ export async function agentLoaded(label) {
   return out.includes(label);
 }
 
+// launchctl меняет состояние асинхронно: сразу после bootstrap/bootout
+// ответ ещё старый, поэтому ждём фактического перехода.
+async function waitFor(predicate, timeoutMs = 2500, stepMs = 150) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return true;
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  }
+  return predicate();
+}
+
 export async function load(config) {
   if (!supported()) return { ok: false, error: "launchd недоступен на этой платформе" };
   const { label, plist } = config.launchd;
@@ -40,7 +51,7 @@ export async function load(config) {
   } else {
     await run("launchctl", ["bootstrap", `gui/${UID}`, plist]);
   }
-  if (await agentLoaded(label)) return { ok: true };
+  if (await waitFor(() => agentLoaded(label))) return { ok: true };
   return { ok: false, error: `не удалось загрузить агент ${label}` };
 }
 
@@ -48,6 +59,6 @@ export async function unload(config) {
   if (!supported()) return { ok: false, error: "launchd недоступен на этой платформе" };
   const { label } = config.launchd;
   await run("launchctl", ["bootout", `gui/${UID}/${label}`]);
-  if (await agentLoaded(label)) return { ok: false, error: `агент ${label} всё ещё загружен` };
-  return { ok: true };
+  if (await waitFor(async () => !(await agentLoaded(label)))) return { ok: true };
+  return { ok: false, error: `агент ${label} всё ещё загружен` };
 }

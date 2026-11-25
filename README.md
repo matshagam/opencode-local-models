@@ -21,6 +21,10 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
 - `↓` / `↑` — draft model embedded in another model's process; no own stats,
   no click. The arrow points at the owner row.
 
+The detail line ends with the `/health` state: `ready`, `загрузка` (llama.cpp
+answers 503 while the model is being mapped into memory), `http <code>` or
+`no answer`.
+
 ## Install
 
 Not published to npm yet — the package is `private` and installed from a local

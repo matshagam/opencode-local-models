@@ -171,7 +171,9 @@ async function probeHealth(server, timeoutMs = 900) {
     const res = await fetch(`http://${server.host}:${server.port}/health`, {
       signal: controller.signal
     });
-    return res.ok ? "ready" : `http ${res.status}`;
+    if (res.ok) return "ready";
+    if (res.status === 503) return "\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430";
+    return `http ${res.status}`;
   } catch {
     return "no answer";
   } finally {
@@ -227,6 +229,14 @@ async function agentLoaded(label) {
   const out = await run("launchctl", ["list"]);
   return out.includes(label);
 }
+async function waitFor(predicate, timeoutMs = 2500, stepMs = 150) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return true;
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  }
+  return predicate();
+}
 async function load(config) {
   if (!supported()) return { ok: false, error: "launchd \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u043D\u0430 \u044D\u0442\u043E\u0439 \u043F\u043B\u0430\u0442\u0444\u043E\u0440\u043C\u0435" };
   const { label, plist } = config.launchd;
@@ -235,15 +245,15 @@ async function load(config) {
   } else {
     await run("launchctl", ["bootstrap", `gui/${UID}`, plist]);
   }
-  if (await agentLoaded(label)) return { ok: true };
+  if (await waitFor(() => agentLoaded(label))) return { ok: true };
   return { ok: false, error: `\u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442 ${label}` };
 }
 async function unload(config) {
   if (!supported()) return { ok: false, error: "launchd \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u043D\u0430 \u044D\u0442\u043E\u0439 \u043F\u043B\u0430\u0442\u0444\u043E\u0440\u043C\u0435" };
   const { label } = config.launchd;
   await run("launchctl", ["bootout", `gui/${UID}/${label}`]);
-  if (await agentLoaded(label)) return { ok: false, error: `\u0430\u0433\u0435\u043D\u0442 ${label} \u0432\u0441\u0451 \u0435\u0449\u0451 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D` };
-  return { ok: true };
+  if (await waitFor(async () => !await agentLoaded(label))) return { ok: true };
+  return { ok: false, error: `\u0430\u0433\u0435\u043D\u0442 ${label} \u0432\u0441\u0451 \u0435\u0449\u0451 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D` };
 }
 
 // src/ui.js
