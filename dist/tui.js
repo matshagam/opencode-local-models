@@ -248,7 +248,7 @@ async function unload(config) {
 }
 
 // src/agents.js
-var SPIN = ["\u2736", "\u2737", "\u2738", "\u2739"];
+var DOT = "\u2022";
 var ROLE_MAX = 10;
 var SEEN_LIMIT = 1;
 function fit(value, max) {
@@ -286,8 +286,8 @@ function formatDuration(ms) {
   if (hours > 0) return `${hours}h${String(minutes).padStart(2, "0")}m`;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
-function spinning(tick) {
-  return SPIN[Math.abs(Math.floor(tick)) % SPIN.length];
+function blinking(tick) {
+  return Math.abs(Math.floor(tick)) % 2 === 0 ? DOT : " ";
 }
 function lastAssistant(messages) {
   return messages.findLast((message) => message.type === "assistant") ?? null;
@@ -396,7 +396,7 @@ async function collectAgents({ ctx, serverNames, attempted, since }) {
   return groups;
 }
 function formatAgentRow(entry, { now, tick, expanded }) {
-  const marker = entry.running ? spinning(tick) : "-";
+  const marker = entry.running ? blinking(tick) : "-";
   const duration = formatDuration((entry.running ? now : entry.endedAt ?? now) - entry.startedAt);
   const summary = `${marker} [${entry.role}] ${entry.status} ${formatTokens(
     entry.tokens
@@ -432,7 +432,8 @@ function blockElement({
   rows,
   onToggle,
   onRow,
-  onAgent
+  onAgent,
+  onView
 }) {
   const colors = palette(theme);
   const headerRow = jsx("box", {
@@ -498,12 +499,36 @@ function blockElement({
       (agent) => jsx("box", {
         flexDirection: "column",
         gap: 0,
-        onMouseDown: () => onAgent?.(agent.key),
         children: [
-          jsx("text", {
-            wrapMode: "none",
-            children: ("  " + agent.summary).replaceAll(" ", "\xA0"),
-            fg: colors.muted
+          jsx("box", {
+            flexDirection: "row",
+            justifyContent: "space-between",
+            width: "100%",
+            gap: 0,
+            children: [
+              jsx("box", {
+                flexDirection: "row",
+                gap: 0,
+                onMouseDown: () => onAgent?.(agent.key),
+                children: [
+                  jsx("text", {
+                    wrapMode: "none",
+                    children: ("  " + agent.summary).replaceAll(" ", "\xA0"),
+                    fg: colors.muted
+                  })
+                ]
+              }),
+              // [view] открывает сессию, как в виджете Agents.
+              jsx("box", {
+                flexDirection: "row",
+                gap: 0,
+                onMouseDown: () => onView?.(agent.key),
+                children: [
+                  jsx("text", { wrapMode: "none", children: "[view]", fg: colors.muted }),
+                  jsx("text", { wrapMode: "none", children: " " })
+                ]
+              })
+            ]
           }),
           ...agent.expanded ? agent.details.map(
             (line) => jsx("text", {
@@ -853,7 +878,14 @@ var tui_default = define({
             onRow: (model) => {
               toggleModel(model).catch((err) => fail(err?.message ?? err));
             },
-            onAgent: (key) => toggleExpanded(key)
+            onAgent: (key) => toggleExpanded(key),
+            onView: (key) => {
+              try {
+                ctx.ui.router.navigate({ type: "session", sessionID: key });
+              } catch (err) {
+                fail(`\u043F\u0435\u0440\u0435\u0445\u043E\u0434 \u0432 \u0441\u0435\u0441\u0441\u0438\u044E: ${err?.message ?? err}`);
+              }
+            }
           });
         } catch (err) {
           return fallbackElement({

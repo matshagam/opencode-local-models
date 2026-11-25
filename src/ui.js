@@ -22,6 +22,7 @@ export function blockElement({
   onToggle,
   onRow,
   onAgent,
+  onView,
 }) {
   const colors = palette(theme);
 
@@ -93,16 +94,42 @@ export function blockElement({
       ],
     });
 
+    // Как в виджете Agents: строка-заголовок с двумя зонами клика, а
+    // раскрытые подробности лежат ниже и кликов не перехватывают.
     const agentParts = (row.agents ?? []).map((agent) =>
       jsx("box", {
         flexDirection: "column",
         gap: 0,
-        onMouseDown: () => onAgent?.(agent.key),
         children: [
-          jsx("text", {
-            wrapMode: "none",
-            children: ("  " + agent.summary).replaceAll(" ", "\u00A0"),
-            fg: colors.muted,
+          jsx("box", {
+            flexDirection: "row",
+            justifyContent: "space-between",
+            width: "100%",
+            gap: 0,
+            children: [
+              jsx("box", {
+                flexDirection: "row",
+                gap: 0,
+                onMouseDown: () => onAgent?.(agent.key),
+                children: [
+                  jsx("text", {
+                    wrapMode: "none",
+                    children: ("  " + agent.summary).replaceAll(" ", "\u00A0"),
+                    fg: colors.muted,
+                  }),
+                ],
+              }),
+              // [view] открывает сессию, как в виджете Agents.
+              jsx("box", {
+                flexDirection: "row",
+                gap: 0,
+                onMouseDown: () => onView?.(agent.key),
+                children: [
+                  jsx("text", { wrapMode: "none", children: "[view]", fg: colors.muted }),
+                  jsx("text", { wrapMode: "none", children: " " }),
+                ],
+              }),
+            ],
           }),
           ...(agent.expanded
             ? agent.details.map((line) =>

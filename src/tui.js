@@ -355,6 +355,13 @@ export default define({
               toggleModel(model).catch((err) => fail(err?.message ?? err));
             },
             onAgent: (key) => toggleExpanded(key),
+            onView: (key) => {
+              try {
+                ctx.ui.router.navigate({ type: "session", sessionID: key });
+              } catch (err) {
+                fail(`переход в сессию: ${err?.message ?? err}`);
+              }
+            },
           });
         } catch (err) {
           // Молча исчезнувший блок хуже видимой ошибки: слои и тема могут

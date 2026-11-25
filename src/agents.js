@@ -1,8 +1,8 @@
 // Данные о работе агентов по локальной модели. Источник тот же, что у
 // виджета Agents: ctx.data.session (список сессий, их статус и сообщения).
 
-// Крутящаяся звёздочка вместо точки: видно, что работа идёт.
-const SPIN = ["✶", "✷", "✸", "✹"];
+// Мигающий кружок как у строки модели: видно, что работа идёт.
+const DOT = "•";
 const ROLE_MAX = 10;
 // Одна строка на модель: текущая работа или последняя задача.
 const SEEN_LIMIT = 1;
@@ -58,8 +58,8 @@ export function formatDuration(ms) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function spinning(tick) {
-  return SPIN[Math.abs(Math.floor(tick)) % SPIN.length];
+export function blinking(tick) {
+  return Math.abs(Math.floor(tick)) % 2 === 0 ? DOT : " ";
 }
 
 function lastAssistant(messages) {
@@ -191,9 +191,9 @@ export async function collectAgents({ ctx, serverNames, attempted, since }) {
   return groups;
 }
 
-// Строка агента для сайдбара: "- [fixer] tool 3k 00:29".
+// Строка агента для сайдбара: "• [fixer] tool 3k 00:29".
 export function formatAgentRow(entry, { now, tick, expanded }) {
-  const marker = entry.running ? spinning(tick) : "-";
+  const marker = entry.running ? blinking(tick) : "-";
   const duration = formatDuration((entry.running ? now : (entry.endedAt ?? now)) - entry.startedAt);
   const summary = `${marker} [${entry.role}] ${entry.status} ${formatTokens(
     entry.tokens
