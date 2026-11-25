@@ -1,0 +1,115 @@
+# opencode-local-models
+
+OpenCode TUI sidebar plugin for local **llama.cpp** models.
+
+Shows every `.gguf` in a models directory, whether its `llama-server` is
+running, memory/context/port/health, and lets you load or unload a model with a
+click. Speculative-decoding draft models are detected from the live process
+arguments and shown as nested (arrow → main model) instead of a separate server.
+
+## Sidebar
+
+```
+▼ Local server
+• qwen3-coder-30b-a3b-instruct
+  9.8G · ctx 12k · :1234 · ready
+↓ qwen3-0.6b
+```
+
+- `•` green + details — server running
+- `•` grey + `не запущена` — not running, click to load
+- `↓` / `↑` — draft model embedded in another model's process; no own stats,
+  no click. The arrow points at the owner row.
+
+## Install
+
+Not published to npm yet — the package is `private` and installed from a local
+path. Add it to `~/.config/opencode/cli.json`:
+
+```json
+{
+  "plugins": [
+    { "package": "file:///Users/you/Documents/opencode-local-models" }
+  ]
+}
+```
+
+TUI plugins are loaded from `cli.json`, not `opencode.jsonc`; a new TUI process
+is required (`opencode reload` does not pick up local plugins).
+
+## Options
+
+All options are optional; defaults target a macOS setup with llama.cpp in
+`~/llm`.
+
+```json
+{
+  "plugins": [
+    {
+      "package": "opencode-local-models",
+      "options": {
+        "modelsDir": "~/llm/models",
+        "bin": "~/llm/bin/llama-2.73.0/llama-server",
+        "host": "127.0.0.1",
+        "port": 1234,
+        "args": ["-c", "12288", "-ngl", "38", "-fa", "on", "-np", "1", "--jinja"],
+        "logFile": "~/llm/llama-server.log",
+        "refreshMs": 5000,
+        "sidebarWidth": 40,
+        "title": "Local server",
+        "launchd": {
+          "label": "local.llm.llama-server",
+          "plist": "~/Library/LaunchAgents/local.llm.llama-server.plist"
+        }
+      }
+    }
+  ]
+}
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `modelsDir` | `~/llm/models` | Directory scanned for `*.gguf` |
+| `bin` | `~/llm/bin/llama-2.73.0/llama-server` | `llama-server` binary |
+| `host` | `127.0.0.1` | Host for `/health` |
+| `port` | `1234` | llama.cpp server port |
+| `args` | `-c 12288 -ngl 38 -fa on -np 1 -ctk q8_0 -ctv q8_0 --jinja` | Extra args for spawned servers |
+| `logFile` | `~/llm/llama-server.log` | Log file, `/local-models-log` shows its tail |
+| `refreshMs` | `5000` | Poll interval |
+| `sidebarWidth` | `40` | Sidebar width in columns (name truncation) |
+| `title` | `Local server` | Block title |
+| `launchd.label` | `local.llm.llama-server` | launchd agent label (macOS) |
+| `launchd.plist` | `~/Library/LaunchAgents/local.llm.llama-server.plist` | Agent plist |
+
+## Commands
+
+| Slash command | Action |
+| --- | --- |
+| `/unload-models` | Stop every running `llama-server` |
+| `/toggle-local-server` | Collapse or expand the block |
+| `/local-models-log` | Show the tail of the server log |
+
+## How start/stop works
+
+- If a launchd agent's plist points at the clicked model, the plugin manages
+  that agent: `launchctl bootstrap` / `kickstart -k` to load, `bootout` to
+  unload. This avoids `KeepAlive` restarting a killed process.
+- Every other model is started with `spawn(..., { detached: true })` using
+  `bin`, `args` and a draft model from the live process or the plist. Logs go
+  to `logFile`.
+- Unload sends `SIGTERM`, waits 2.5 s, then `SIGKILL`.
+- On non-macOS systems launchd is skipped and only `spawn`/signals are used.
+
+## Development
+
+```sh
+npm install
+npm run build      # esbuild -> dist/tui.js
+```
+
+`dist/tui.js` is the plugin entry point (`./tui` export). `solid-js`,
+`@opencode/*` and `@opentui/*` stay external: the host provides them.
+
+## License
+
+MIT
