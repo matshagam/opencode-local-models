@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { expandHome } from "./util.js";
 
 const HOME = homedir() || process.env.HOME || "";
@@ -36,8 +37,14 @@ function pick(value, fallback) {
 
 export function loadConfig(options = {}) {
   const launchd = { ...DEFAULTS.launchd, ...(options.launchd ?? {}) };
+  const modelsDir = expandHome(pick(options.modelsDir, DEFAULTS.modelsDir), HOME);
+  // Плист может лежать рядом с моделями (ручной запуск), а не в LaunchAgents.
+  const plistCandidates = [
+    expandHome(String(launchd.plist), HOME),
+    join(dirname(modelsDir), `${launchd.label}.plist`),
+  ];
   const config = {
-    modelsDir: expandHome(pick(options.modelsDir, DEFAULTS.modelsDir), HOME),
+    modelsDir,
     bin: expandHome(pick(options.bin, DEFAULTS.bin), HOME),
     host: String(pick(options.host, DEFAULTS.host)),
     port: Number(pick(options.port, DEFAULTS.port)) || DEFAULTS.port,
@@ -49,7 +56,7 @@ export function loadConfig(options = {}) {
     logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
     launchd: {
       label: String(launchd.label),
-      plist: expandHome(String(launchd.plist), HOME),
+      plist: plistCandidates.find((path) => existsSync(path)) ?? plistCandidates[0],
     },
   };
   // Имя модели не должно вылезать за пределы блока: 2 колонки отступа плюс

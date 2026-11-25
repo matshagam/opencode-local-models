@@ -41,7 +41,8 @@ answers 503 while the model is being mapped into memory), `http <code>` or
 
 ## Requirements
 
-- macOS (the plugin uses `ps -axo`, `launchctl` and `~/Library/LaunchAgents`)
+- macOS (the plugin uses `ps -axo` and `launchctl`; the agent plist is read
+  from `launchd.plist` or, if absent, from next to `modelsDir`)
 - `llama-server` from llama.cpp and at least one `.gguf`
 
 ## Install
@@ -106,7 +107,7 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 | `sidebarWidth` | `40` | Sidebar width in columns (name truncation) |
 | `title` | `Local server` | Block title |
 | `launchd.label` | `local.llm.llama-server` | launchd agent label |
-| `launchd.plist` | `~/Library/LaunchAgents/local.llm.llama-server.plist` | Agent plist |
+| `launchd.plist` | `~/Library/LaunchAgents/local.llm.llama-server.plist` | Agent plist; falls back to `<modelsDir>/../<label>.plist` |
 
 ## Commands
 
@@ -118,6 +119,9 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 
 ## How start/stop works
 
+- The plist is `launchd.plist` when it exists, otherwise `<modelsDir>/../<label>.plist`.
+  A plist kept next to the models therefore still supplies the draft model and
+  the extra args.
 - If a launchd agent's plist points at the clicked model, the plugin manages
   that agent: `launchctl bootstrap` / `kickstart -k` to load, `bootout` to
   unload. This avoids `KeepAlive` restarting a killed process.

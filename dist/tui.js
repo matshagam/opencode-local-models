@@ -1,12 +1,13 @@
 // src/tui.js
 import { define } from "@opencode/plugin/tui/plugin";
 import { createSignal } from "solid-js";
-import { openSync, existsSync, readFileSync as readFileSync2 } from "node:fs";
+import { openSync, existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
 import { spawn } from "node:child_process";
 
 // src/config.js
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 // src/util.js
 import { execFile } from "node:child_process";
@@ -89,8 +90,13 @@ function pick(value, fallback) {
 }
 function loadConfig(options = {}) {
   const launchd = { ...DEFAULTS.launchd, ...options.launchd ?? {} };
+  const modelsDir = expandHome(pick(options.modelsDir, DEFAULTS.modelsDir), HOME);
+  const plistCandidates = [
+    expandHome(String(launchd.plist), HOME),
+    join(dirname(modelsDir), `${launchd.label}.plist`)
+  ];
   const config = {
-    modelsDir: expandHome(pick(options.modelsDir, DEFAULTS.modelsDir), HOME),
+    modelsDir,
     bin: expandHome(pick(options.bin, DEFAULTS.bin), HOME),
     host: String(pick(options.host, DEFAULTS.host)),
     port: Number(pick(options.port, DEFAULTS.port)) || DEFAULTS.port,
@@ -102,7 +108,7 @@ function loadConfig(options = {}) {
     logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
     launchd: {
       label: String(launchd.label),
-      plist: expandHome(String(launchd.plist), HOME)
+      plist: plistCandidates.find((path) => existsSync(path)) ?? plistCandidates[0]
     }
   };
   config.nameMax = config.sidebarWidth - 4;
@@ -702,11 +708,11 @@ var tui_default = define({
         if (await agentLoaded(config.launchd.label)) {
           await unload(config);
         }
-        if (!existsSync(config.bin)) {
+        if (!existsSync2(config.bin)) {
           fail(`\u043D\u0435\u0442 llama-server: ${config.bin}`);
           return;
         }
-        if (!existsSync(model.path)) {
+        if (!existsSync2(model.path)) {
           fail(`\u043D\u0435\u0442 \u043C\u043E\u0434\u0435\u043B\u0438: ${model.path}`);
           return;
         }
