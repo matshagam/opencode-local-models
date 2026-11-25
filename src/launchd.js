@@ -52,6 +52,6 @@ export async function load(config) {
 export async function unload(config) {
   const { label } = config.launchd;
   await run("launchctl", ["bootout", `gui/${UID}/${label}`]);
-  if (await waitFor(async () => !(await agentLoaded(label)))) return { ok: true };
+  if (await waitFor(async () => !(await agentLoaded(label)), 8000)) return { ok: true };
   return { ok: false, error: `агент ${label} всё ещё загружен` };
 }

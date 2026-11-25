@@ -21,6 +21,7 @@ export function blockElement({
   rows,
   onToggle,
   onRow,
+  onAgent,
 }) {
   const colors = palette(theme);
 
@@ -76,17 +77,50 @@ export function blockElement({
       });
     }
 
-    return jsx("box", {
+    // Клик по модели живёт на своей части, чтобы не срабатывать на строках
+    // агентов под деталями: это соседние боксы, а не вложенные обработчики.
+    const modelPart = jsx("box", {
       flexDirection: "column",
       gap: 0,
       onMouseDown: () => onRow(row.model),
       children: [
         nameRow,
         jsx("text", {
+          wrapMode: "none",
           children: ("  " + row.detail).replaceAll(" ", "\u00A0"),
           fg: colors.muted,
         }),
       ],
+    });
+
+    const agentParts = (row.agents ?? []).map((agent) =>
+      jsx("box", {
+        flexDirection: "column",
+        gap: 0,
+        onMouseDown: () => onAgent?.(agent.key),
+        children: [
+          jsx("text", {
+            wrapMode: "none",
+            children: ("  " + agent.summary).replaceAll(" ", "\u00A0"),
+            fg: colors[agent.tone] ?? colors.muted,
+          }),
+          ...(agent.expanded
+            ? agent.details.map((line) =>
+                jsx("text", {
+                  wrapMode: "none",
+                  children: ("    " + line).replaceAll(" ", "\u00A0"),
+                  fg: colors.muted,
+                })
+              )
+            : []),
+        ],
+      })
+    );
+
+    return jsx("box", {
+      flexDirection: "column",
+      gap: 0,
+      children: [modelPart, ...agentParts],
     });
   });
 

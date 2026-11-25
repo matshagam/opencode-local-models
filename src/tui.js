@@ -14,9 +14,11 @@ import {
 } from "./servers.js";
 import { fitName, run, sameModel } from "./util.js";
 import * as launchd from "./launchd.js";
+import { collectAgents, formatAgentRow } from "./agents.js";
 import { blockElement, fallbackElement, logElement } from "./ui.js";
 
 const ERROR_TTL_MS = 10_000;
+const TICK_MS = 1000;
 
 export default define({
   id: "local-models",
@@ -28,7 +30,16 @@ export default define({
       checkedAt: null,
     });
     const [error, setError] = createSignal(null);
+    const [agentGroups, setAgentGroups] = createSignal(new Map());
+    // Свёрнутость строк агентов живёт в памяти: это состояния запуска, не настройка.
+    const [expanded, setExpanded] = createSignal({});
+    const [tick, setTick] = createSignal(0);
+    const attempted = new Set();
     let errorTimer = null;
+
+    const isExpanded = (key) => Boolean(expanded()[key]);
+    const toggleExpanded = (key) =>
+      setExpanded((map) => ({ ...map, [key]: !map[key] }));
 
     function fail(message) {
       setError(String(message));
@@ -73,6 +84,13 @@ export default define({
         const portBusy =
           servers.length === 0 && (await probePort(config.host, config.port));
         setSnapshot({ servers, portBusy, checkedAt: Date.now() });
+        // Агенты только по запущенным моделям: у выгруженной работы нет.
+        const groups = await collectAgents({
+          ctx,
+          serverNames: servers.map((server) => server.name),
+          attempted,
+        });
+        setAgentGroups(groups);
       } catch (err) {
         fail(`опрос серверов: ${err?.message ?? err}`);
       }
@@ -202,6 +220,25 @@ export default define({
       );
     }
 
+    // Строки агентов для модели: работа идёт только у запущенного сервера.
+    function agentRowsFor(server) {
+      const now = Date.now();
+      const groups = agentGroups();
+      const list =
+        groups.get(server.name) ??
+        groups.get(String(server.name).toLowerCase()) ??
+        [];
+      // Читаем tick, чтобы время и «дыхание» обновлялись между опросами.
+      const currentTick = tick();
+      return list.map((entry) =>
+        formatAgentRow(entry, {
+          now,
+          tick: currentTick,
+          expanded: isExpanded(entry.key),
+        })
+      );
+    }
+
     function formatRows(input) {
       const snap = snapshot();
       const models = listModels(config.modelsDir);
@@ -246,6 +283,7 @@ export default define({
           marker,
           name: fitName(model.name, config.nameMax),
           detail: runningServer ? serverDetail(runningServer) : nested ? null : "не запущена",
+          agents: runningServer ? agentRowsFor(runningServer) : [],
         });
       }
 
@@ -313,6 +351,7 @@ export default define({
             onRow: (model) => {
               toggleModel(model).catch((err) => fail(err?.message ?? err));
             },
+            onAgent: (key) => toggleExpanded(key),
           });
         } catch (err) {
           // Молча исчезнувший блок хуже видимой ошибки: слои и тема могут
@@ -365,8 +404,10 @@ export default define({
 
     collect();
     const timer = setInterval(collect, config.refreshMs);
+    const ticker = setInterval(() => setTick((value) => value + 1), TICK_MS);
     return () => {
       clearInterval(timer);
+      clearInterval(ticker);
       if (errorTimer) clearTimeout(errorTimer);
     };
   },
