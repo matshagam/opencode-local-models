@@ -3,11 +3,8 @@ import { baseName, argOf, fmtCtx } from "./util.js";
 
 const GIB = 1024 ** 3;
 
-// ps отличается между macOS и Linux только набором флагов.
-export function psArgs() {
-  if (process.platform === "linux") return ["-eo", "pid=,rss=,args="];
-  return ["-axo", "pid=,rss=,command="];
-}
+// Только macOS: флаги ps и launchctl завязаны на Darwin.
+export const PS_ARGS = ["-axo", "pid=,rss=,command="];
 
 export function parseServers(psOut) {
   const servers = [];

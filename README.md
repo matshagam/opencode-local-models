@@ -25,21 +25,30 @@ The detail line ends with the `/health` state: `ready`, `загрузка` (llam
 answers 503 while the model is being mapped into memory), `http <code>` or
 `no answer`.
 
+## Requirements
+
+- macOS (the plugin uses `ps -axo`, `launchctl` and `~/Library/LaunchAgents`)
+- `llama-server` from llama.cpp and at least one `.gguf`
+
 ## Install
 
-Not published to npm yet — the package is `private` and installed from a local
-path. Add it to `~/.config/opencode/cli.json`:
+```sh
+opencode plugin add @matshagam/opencode-local-models
+```
+
+Or pin it in `~/.config/opencode/cli.json`:
 
 ```json
 {
   "plugins": [
-    { "package": "file:///Users/you/Documents/opencode-local-models" }
+    { "package": "@matshagam/opencode-local-models", "options": { "refreshMs": 5000 } }
   ]
 }
 ```
 
 TUI plugins are loaded from `cli.json`, not `opencode.jsonc`; a new TUI process
-is required (`opencode reload` does not pick up local plugins).
+is required. Before publishing, the same file can point at the checkout:
+`{ "package": "file:///Users/you/Documents/opencode-local-models" }`.
 
 ## Options
 
@@ -50,7 +59,7 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 {
   "plugins": [
     {
-      "package": "opencode-local-models",
+      "package": "@matshagam/opencode-local-models",
       "options": {
         "modelsDir": "~/llm/models",
         "bin": "~/llm/bin/llama-2.73.0/llama-server",
@@ -82,7 +91,7 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 | `refreshMs` | `5000` | Poll interval |
 | `sidebarWidth` | `40` | Sidebar width in columns (name truncation) |
 | `title` | `Local server` | Block title |
-| `launchd.label` | `local.llm.llama-server` | launchd agent label (macOS) |
+| `launchd.label` | `local.llm.llama-server` | launchd agent label |
 | `launchd.plist` | `~/Library/LaunchAgents/local.llm.llama-server.plist` | Agent plist |
 
 ## Commands
@@ -102,7 +111,8 @@ All options are optional; defaults target a macOS setup with llama.cpp in
   `bin`, `args` and a draft model from the live process or the plist. Logs go
   to `logFile`.
 - Unload sends `SIGTERM`, waits 2.5 s, then `SIGKILL`.
-- On non-macOS systems launchd is skipped and only `spawn`/signals are used.
+- `launchctl` reports state asynchronously, so load/unload poll until the agent
+  is really present or really gone.
 
 ## Development
 

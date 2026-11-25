@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { loadConfig } from "./config.js";
 import { listModels } from "./models.js";
 import {
-  psArgs,
+  PS_ARGS,
   parseServers,
   probeHealth,
   probePort,
@@ -63,7 +63,7 @@ export default define({
 
     async function collect() {
       try {
-        const psOut = await run("ps", psArgs());
+        const psOut = await run("ps", PS_ARGS);
         const servers = parseServers(psOut);
         await Promise.all(
           servers.map(async (server) => {
@@ -114,11 +114,11 @@ export default define({
 
     async function unloadAll() {
       // Сначала снимаем launchd-агент, иначе KeepAlive поднимет процесс снова
-      if (launchd.supported() && (await launchd.agentLoaded(config.launchd.label))) {
+      if (await launchd.agentLoaded(config.launchd.label)) {
         const result = await launchd.unload(config);
         if (!result.ok) fail(result.error);
       }
-      const psOut = await run("ps", psArgs());
+      const psOut = await run("ps", PS_ARGS);
       await stopServers(parseServers(psOut).map((server) => server.pid));
     }
 
@@ -126,7 +126,7 @@ export default define({
     // launchd-агент (если plist указывает на эту модель) важнее spawn.
     async function toggleModel(model) {
       setError(null);
-      const psOut = await run("ps", psArgs());
+      const psOut = await run("ps", PS_ARGS);
       const servers = parseServers(psOut);
       const running = serverForModel(model, servers);
       const plist = launchd.plistInfo(config.launchd.plist);
@@ -154,7 +154,7 @@ export default define({
         if (!result.ok) fail(result.error);
       } else {
         // Иначе агент займёт порт
-        if (launchd.supported() && (await launchd.agentLoaded(config.launchd.label))) {
+        if (await launchd.agentLoaded(config.launchd.label)) {
           await launchd.unload(config);
         }
         if (!existsSync(config.bin)) {

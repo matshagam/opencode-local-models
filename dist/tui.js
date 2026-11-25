@@ -127,10 +127,7 @@ function listModels(modelsDir) {
 // src/servers.js
 import { connect } from "node:net";
 var GIB = 1024 ** 3;
-function psArgs() {
-  if (process.platform === "linux") return ["-eo", "pid=,rss=,args="];
-  return ["-axo", "pid=,rss=,command="];
-}
+var PS_ARGS = ["-axo", "pid=,rss=,command="];
 function parseServers(psOut) {
   const servers = [];
   for (const line of String(psOut).split("\n")) {
@@ -203,10 +200,7 @@ function serverDetail(server) {
 
 // src/launchd.js
 import { readFileSync } from "node:fs";
-var UID = typeof process.getuid === "function" ? process.getuid() : 501;
-function supported() {
-  return process.platform === "darwin";
-}
+var UID = process.getuid();
 function plistInfo(plistPath) {
   try {
     const xml = readFileSync(plistPath, "utf8");
@@ -225,7 +219,6 @@ function plistInfo(plistPath) {
   }
 }
 async function agentLoaded(label) {
-  if (!supported()) return false;
   const out = await run("launchctl", ["list"]);
   return out.includes(label);
 }
@@ -238,7 +231,6 @@ async function waitFor(predicate, timeoutMs = 2500, stepMs = 150) {
   return predicate();
 }
 async function load(config) {
-  if (!supported()) return { ok: false, error: "launchd \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u043D\u0430 \u044D\u0442\u043E\u0439 \u043F\u043B\u0430\u0442\u0444\u043E\u0440\u043C\u0435" };
   const { label, plist } = config.launchd;
   if (await agentLoaded(label)) {
     await run("launchctl", ["kickstart", "-k", `gui/${UID}/${label}`]);
@@ -249,7 +241,6 @@ async function load(config) {
   return { ok: false, error: `\u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442 ${label}` };
 }
 async function unload(config) {
-  if (!supported()) return { ok: false, error: "launchd \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u043D\u0430 \u044D\u0442\u043E\u0439 \u043F\u043B\u0430\u0442\u0444\u043E\u0440\u043C\u0435" };
   const { label } = config.launchd;
   await run("launchctl", ["bootout", `gui/${UID}/${label}`]);
   if (await waitFor(async () => !await agentLoaded(label))) return { ok: true };
@@ -413,7 +404,7 @@ var tui_default = define({
     };
     async function collect() {
       try {
-        const psOut = await run("ps", psArgs());
+        const psOut = await run("ps", PS_ARGS);
         const servers = parseServers(psOut);
         await Promise.all(
           servers.map(async (server) => {
@@ -457,16 +448,16 @@ var tui_default = define({
       await collect();
     }
     async function unloadAll() {
-      if (supported() && await agentLoaded(config.launchd.label)) {
+      if (await agentLoaded(config.launchd.label)) {
         const result = await unload(config);
         if (!result.ok) fail(result.error);
       }
-      const psOut = await run("ps", psArgs());
+      const psOut = await run("ps", PS_ARGS);
       await stopServers(parseServers(psOut).map((server) => server.pid));
     }
     async function toggleModel(model) {
       setError(null);
-      const psOut = await run("ps", psArgs());
+      const psOut = await run("ps", PS_ARGS);
       const servers = parseServers(psOut);
       const running = serverForModel(model, servers);
       const plist = plistInfo(config.launchd.plist);
@@ -489,7 +480,7 @@ var tui_default = define({
         const result = await load(config);
         if (!result.ok) fail(result.error);
       } else {
-        if (supported() && await agentLoaded(config.launchd.label)) {
+        if (await agentLoaded(config.launchd.label)) {
           await unload(config);
         }
         if (!existsSync(config.bin)) {

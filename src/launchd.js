@@ -1,11 +1,7 @@
 import { readFileSync } from "node:fs";
 import { argOf, run } from "./util.js";
 
-const UID = typeof process.getuid === "function" ? process.getuid() : 501;
-
-export function supported() {
-  return process.platform === "darwin";
-}
+const UID = process.getuid();
 
 // Разбор plist как текста: нам нужны только аргументы запуска.
 export function plistInfo(plistPath) {
@@ -27,7 +23,6 @@ export function plistInfo(plistPath) {
 }
 
 export async function agentLoaded(label) {
-  if (!supported()) return false;
   const out = await run("launchctl", ["list"]);
   return out.includes(label);
 }
@@ -44,7 +39,6 @@ async function waitFor(predicate, timeoutMs = 2500, stepMs = 150) {
 }
 
 export async function load(config) {
-  if (!supported()) return { ok: false, error: "launchd недоступен на этой платформе" };
   const { label, plist } = config.launchd;
   if (await agentLoaded(label)) {
     await run("launchctl", ["kickstart", "-k", `gui/${UID}/${label}`]);
@@ -56,7 +50,6 @@ export async function load(config) {
 }
 
 export async function unload(config) {
-  if (!supported()) return { ok: false, error: "launchd недоступен на этой платформе" };
   const { label } = config.launchd;
   await run("launchctl", ["bootout", `gui/${UID}/${label}`]);
   if (await waitFor(async () => !(await agentLoaded(label)))) return { ok: true };
