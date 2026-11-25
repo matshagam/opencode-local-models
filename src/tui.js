@@ -14,7 +14,7 @@ import {
 } from "./servers.js";
 import { fitName, run, sameModel } from "./util.js";
 import * as launchd from "./launchd.js";
-import { blockElement, logElement } from "./ui.js";
+import { blockElement, fallbackElement, logElement } from "./ui.js";
 
 const ERROR_TTL_MS = 10_000;
 
@@ -304,19 +304,25 @@ export default define({
         let rows;
         try {
           rows = formatRows(input);
+          return blockElement({
+            config,
+            theme: ctx.theme,
+            open: isOpen(),
+            rows,
+            onToggle: toggleOpen,
+            onRow: (model) => {
+              toggleModel(model).catch((err) => fail(err?.message ?? err));
+            },
+          });
         } catch (err) {
-          rows = [{ kind: "text", text: `ошибка: ${err?.message ?? err}`, tone: "error" }];
+          // Молча исчезнувший блок хуже видимой ошибки: слои и тема могут
+          // поменяться, и падение render убирает вклад целиком.
+          return fallbackElement({
+            theme: ctx.theme,
+            title: config.title,
+            message: `ошибка отрисовки: ${err?.message ?? err}`,
+          });
         }
-        return blockElement({
-          config,
-          theme: ctx.theme,
-          open: isOpen(),
-          rows,
-          onToggle: toggleOpen,
-          onRow: (model) => {
-            toggleModel(model).catch((err) => fail(err?.message ?? err));
-          },
-        });
       },
     });
 

@@ -97,6 +97,22 @@ export function blockElement({
   });
 }
 
+export function fallbackElement({ theme, title, message }) {
+  const colors = palette(theme);
+  return jsx("box", {
+    flexDirection: "column",
+    gap: 0,
+    children: [
+      jsx("text", { children: jsx("b", { children: title }), fg: colors.base }),
+      jsx("text", {
+        wrapMode: "none",
+        children: String(message).replaceAll(" ", "\u00A0"),
+        fg: colors.error,
+      }),
+    ],
+  });
+}
+
 export function logElement({ theme, title, lines }) {
   const colors = palette(theme);
   const content =

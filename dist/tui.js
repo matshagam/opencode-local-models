@@ -334,6 +334,21 @@ function blockElement({
     children: [headerRow, ...body]
   });
 }
+function fallbackElement({ theme, title, message }) {
+  const colors = palette(theme);
+  return jsx("box", {
+    flexDirection: "column",
+    gap: 0,
+    children: [
+      jsx("text", { children: jsx("b", { children: title }), fg: colors.base }),
+      jsx("text", {
+        wrapMode: "none",
+        children: String(message).replaceAll(" ", "\xA0"),
+        fg: colors.error
+      })
+    ]
+  });
+}
 function logElement({ theme, title, lines }) {
   const colors = palette(theme);
   const content = lines.length > 0 ? lines.map(
@@ -607,19 +622,23 @@ var tui_default = define({
         let rows;
         try {
           rows = formatRows(input);
+          return blockElement({
+            config,
+            theme: ctx.theme,
+            open: isOpen(),
+            rows,
+            onToggle: toggleOpen,
+            onRow: (model) => {
+              toggleModel(model).catch((err) => fail(err?.message ?? err));
+            }
+          });
         } catch (err) {
-          rows = [{ kind: "text", text: `\u043E\u0448\u0438\u0431\u043A\u0430: ${err?.message ?? err}`, tone: "error" }];
+          return fallbackElement({
+            theme: ctx.theme,
+            title: config.title,
+            message: `\u043E\u0448\u0438\u0431\u043A\u0430 \u043E\u0442\u0440\u0438\u0441\u043E\u0432\u043A\u0438: ${err?.message ?? err}`
+          });
         }
-        return blockElement({
-          config,
-          theme: ctx.theme,
-          open: isOpen(),
-          rows,
-          onToggle: toggleOpen,
-          onRow: (model) => {
-            toggleModel(model).catch((err) => fail(err?.message ?? err));
-          }
-        });
       }
     });
     try {
