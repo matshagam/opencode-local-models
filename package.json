@@ -31,6 +31,7 @@
   "scripts": {
     "build": "esbuild src/tui.js --bundle --format=esm --platform=node --external:solid-js --external:@opencode/* --external:@opentui/* --outfile=dist/tui.js",
     "watch": "npm run build -- --watch",
+    "test": "node --test test/",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {

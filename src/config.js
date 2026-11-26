@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { expandHome } from "./util.js";
 
 const HOME = homedir() || process.env.HOME || "";
+const GIB = 1024 ** 3;
 
 export const DEFAULTS = {
   modelsDir: join(HOME, "llm", "models"),
@@ -25,6 +26,13 @@ export const DEFAULTS = {
   sidebarWidth: 40,
   title: "Local server",
   logLines: 40,
+  // Перед запуском сверяем размер файлов модели с доступной памятью.
+  memory: {
+    enabled: true,
+    headroomGb: 1,
+    purgeable: true,
+    countSwap: false,
+  },
   launchd: {
     label: "local.llm.llama-server",
     plist: join(HOME, "Library", "LaunchAgents", "local.llm.llama-server.plist"),
@@ -37,6 +45,7 @@ function pick(value, fallback) {
 
 export function loadConfig(options = {}) {
   const launchd = { ...DEFAULTS.launchd, ...(options.launchd ?? {}) };
+  const memory = { ...DEFAULTS.memory, ...(options.memory ?? {}) };
   const modelsDir = expandHome(pick(options.modelsDir, DEFAULTS.modelsDir), HOME);
   // Плист может лежать рядом с моделями (ручной запуск), а не в LaunchAgents.
   const plistCandidates = [
@@ -54,6 +63,13 @@ export function loadConfig(options = {}) {
     sidebarWidth: Math.max(20, Number(pick(options.sidebarWidth, DEFAULTS.sidebarWidth)) || DEFAULTS.sidebarWidth),
     title: String(pick(options.title, DEFAULTS.title)),
     logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
+    memory: {
+      enabled: memory.enabled !== false,
+      headroomBytes:
+        Math.max(0, Number(pick(memory.headroomGb, DEFAULTS.memory.headroomGb)) || 0) * GIB,
+      purgeable: memory.purgeable !== false,
+      countSwap: memory.countSwap === true,
+    },
     launchd: {
       label: String(launchd.label),
       plist: plistCandidates.find((path) => existsSync(path)) ?? plistCandidates[0],

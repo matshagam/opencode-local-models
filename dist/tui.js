@@ -54,6 +54,7 @@ function expandHome(value, home) {
 
 // src/config.js
 var HOME = homedir() || process.env.HOME || "";
+var GIB = 1024 ** 3;
 var DEFAULTS = {
   modelsDir: join(HOME, "llm", "models"),
   bin: join(HOME, "llm", "bin", "llama-2.73.0", "llama-server"),
@@ -80,6 +81,13 @@ var DEFAULTS = {
   sidebarWidth: 40,
   title: "Local server",
   logLines: 40,
+  // Перед запуском сверяем размер файлов модели с доступной памятью.
+  memory: {
+    enabled: true,
+    headroomGb: 1,
+    purgeable: true,
+    countSwap: false
+  },
   launchd: {
     label: "local.llm.llama-server",
     plist: join(HOME, "Library", "LaunchAgents", "local.llm.llama-server.plist")
@@ -90,6 +98,7 @@ function pick(value, fallback) {
 }
 function loadConfig(options = {}) {
   const launchd = { ...DEFAULTS.launchd, ...options.launchd ?? {} };
+  const memory = { ...DEFAULTS.memory, ...options.memory ?? {} };
   const modelsDir = expandHome(pick(options.modelsDir, DEFAULTS.modelsDir), HOME);
   const plistCandidates = [
     expandHome(String(launchd.plist), HOME),
@@ -106,6 +115,12 @@ function loadConfig(options = {}) {
     sidebarWidth: Math.max(20, Number(pick(options.sidebarWidth, DEFAULTS.sidebarWidth)) || DEFAULTS.sidebarWidth),
     title: String(pick(options.title, DEFAULTS.title)),
     logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
+    memory: {
+      enabled: memory.enabled !== false,
+      headroomBytes: Math.max(0, Number(pick(memory.headroomGb, DEFAULTS.memory.headroomGb)) || 0) * GIB,
+      purgeable: memory.purgeable !== false,
+      countSwap: memory.countSwap === true
+    },
     launchd: {
       label: String(launchd.label),
       plist: plistCandidates.find((path) => existsSync(path)) ?? plistCandidates[0]
@@ -132,7 +147,7 @@ function listModels(modelsDir) {
 
 // src/servers.js
 import { connect } from "node:net";
-var GIB = 1024 ** 3;
+var GIB2 = 1024 ** 3;
 var PS_ARGS = ["-axo", "pid=,rss=,command="];
 function parseServers(psOut) {
   const servers = [];
@@ -155,7 +170,7 @@ function parseServers(psOut) {
     ]);
     servers.push({
       pid: Number(match[1]),
-      rssGiB: Number(match[2]) * 1024 / GIB,
+      rssGiB: Number(match[2]) * 1024 / GIB2,
       name: alias || baseName(modelPath || "model"),
       model: modelPath ? baseName(modelPath) : null,
       draftPath: draftPath || null,
@@ -202,6 +217,64 @@ function serverForModel(model, servers) {
 function serverDetail(server) {
   const rss = server.rssGiB >= 1 ? `${server.rssGiB.toFixed(1)}G` : `${Math.round(server.rssGiB * 1024)}M`;
   return `${rss} \xB7 ${fmtCtx(server.ctx)} \xB7 :${server.port} \xB7 ${server.health}`;
+}
+
+// src/memory.js
+import { statSync } from "node:fs";
+var GIB3 = 1024 ** 3;
+var MIB = 1024 ** 2;
+function parseVmStat(text) {
+  const pages = {};
+  for (const line of String(text ?? "").split("\n")) {
+    const match = /^([^:]+):\s+(\d+)/.exec(line.trim());
+    if (!match) continue;
+    pages[match[1].trim().replace(/^"|"$/g, "")] = Number(match[2]);
+  }
+  return pages;
+}
+function parseSwapFree(text) {
+  const match = /free\s*=\s*([\d.]+)\s*([KMG])/i.exec(String(text ?? ""));
+  if (!match) return null;
+  const unit = { K: 1024, M: MIB, G: GIB3 }[match[2].toUpperCase()];
+  return Math.round(Number(match[1]) * unit);
+}
+function availableBytes({ pages, pageSize, purgeable = true }) {
+  const names = ["Pages free", "Pages inactive", "Pages speculative"];
+  if (purgeable) names.push("Pages purgeable");
+  const count = names.reduce((sum, name) => sum + (Number(pages?.[name]) || 0), 0);
+  return count * (Number(pageSize) || 0);
+}
+function formatBytes(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return "0G";
+  if (value >= GIB3) return `${(value / GIB3).toFixed(1)}G`;
+  return `${Math.max(1, Math.round(value / MIB))}M`;
+}
+function fileSize(path) {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+}
+function estimateNeed({ modelBytes = 0, draftBytes = 0, headroomBytes = 0 }) {
+  return Math.max(0, modelBytes) + Math.max(0, draftBytes) + Math.max(0, headroomBytes);
+}
+async function readMemory({ purgeable = true } = {}) {
+  const [vmStat, pageSizeRaw, swapRaw] = await Promise.all([
+    run("vm_stat", []),
+    run("sysctl", ["-n", "hw.pagesize"]),
+    run("sysctl", ["-n", "vm.swapusage"])
+  ]);
+  if (!vmStat.trim()) return null;
+  const pageSize = Number(String(pageSizeRaw).trim());
+  if (!Number.isFinite(pageSize) || pageSize <= 0) return null;
+  const pages = parseVmStat(vmStat);
+  if (Object.keys(pages).length === 0) return null;
+  return {
+    available: availableBytes({ pages, pageSize, purgeable }),
+    swapFree: parseSwapFree(swapRaw) ?? 0
+  };
 }
 
 // src/launchd.js
@@ -467,7 +540,7 @@ function blockElement({
         jsx("text", {
           children: row.marker,
           style: {
-            fg: row.running || row.draftUp ? colors.success : colors.muted
+            fg: row.notice ? colors.error : row.running || row.draftUp ? colors.success : colors.muted
           }
         }),
         jsx("text", {
@@ -576,6 +649,7 @@ function logElement({ theme, title, lines }) {
 // src/tui.js
 var ERROR_TTL_MS = 1e4;
 var TICK_MS = 400;
+var MEMORY_NOTICE_MS = 5e3;
 var tui_default = define({
   id: "local-models",
   setup(ctx) {
@@ -588,6 +662,7 @@ var tui_default = define({
     const [error, setError] = createSignal(null);
     const [agentGroups, setAgentGroups] = createSignal(/* @__PURE__ */ new Map());
     const [tick, setTick] = createSignal(0);
+    const [notice, setNotice] = createSignal(null);
     const attempted = /* @__PURE__ */ new Set();
     const since = Date.now();
     let errorTimer = null;
@@ -680,6 +755,33 @@ var tui_default = define({
       const psOut = await run("ps", PS_ARGS);
       await stopServers(parseServers(psOut).map((server) => server.pid));
     }
+    async function memoryGuard(model, draftPath) {
+      if (!config.memory.enabled) return true;
+      const mem = await readMemory({ purgeable: config.memory.purgeable });
+      if (!mem) return true;
+      const need = estimateNeed({
+        modelBytes: fileSize(model.path),
+        draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
+        headroomBytes: config.memory.headroomBytes
+      });
+      const available = mem.available + (config.memory.countSwap ? mem.swapFree : 0);
+      if (available >= need) return true;
+      setNotice({ file: model.file, until: Date.now() + MEMORY_NOTICE_MS });
+      const toast = ctx.ui?.toast;
+      const payload = {
+        variant: "error",
+        title: config.title,
+        message: `\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u043D\u0443\u0436\u043D\u043E ${formatBytes(need)}, \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E ${formatBytes(available)}`,
+        duration: MEMORY_NOTICE_MS
+      };
+      try {
+        if (typeof toast === "function") toast(payload);
+        else if (toast && typeof toast.show === "function") toast.show(payload);
+        else fail(payload.message);
+      } catch {
+      }
+      return false;
+    }
     async function toggleModel(model) {
       setError(null);
       const psOut = await run("ps", PS_ARGS);
@@ -700,6 +802,9 @@ var tui_default = define({
         setTimeout(collect, 1500);
         return;
       }
+      const liveDraft = servers.find((server) => server.draftPath)?.draftPath ?? null;
+      const draftPath = liveDraft || plist?.draftPath || null;
+      if (!await memoryGuard(model, draftPath)) return;
       if (servers.length > 0) await stopServers(servers.map((server) => server.pid));
       if (managed) {
         const result = await load(config);
@@ -716,8 +821,6 @@ var tui_default = define({
           fail(`\u043D\u0435\u0442 \u043C\u043E\u0434\u0435\u043B\u0438: ${model.path}`);
           return;
         }
-        const liveDraft = servers.find((server) => server.draftPath)?.draftPath ?? null;
-        const draftPath = liveDraft || plist?.draftPath || null;
         const draftArgs = draftPath && draftPath !== model.path ? ["--spec-draft-model", draftPath] : [];
         try {
           const out = openSync(config.logFile, "a");
@@ -785,6 +888,10 @@ var tui_default = define({
         const isActive = runningServer && (sameModel(activeModel, runningServer.name) || sameModel(activeModel, runningServer.model));
         const agents = runningServer ? agentRowsFor(runningServer) : [];
         const busy = agents.some((agent) => agent.running);
+        const memoryNotice = notice();
+        const flagged = Boolean(
+          memoryNotice && memoryNotice.file === model.file && memoryNotice.until > Date.now()
+        );
         rows.push({
           kind: "model",
           model,
@@ -792,7 +899,8 @@ var tui_default = define({
           active: Boolean(isActive),
           nested,
           draftUp: Boolean(draftOwner),
-          marker: busy ? blinking(tick()) : marker,
+          notice: flagged,
+          marker: busy || flagged ? blinking(tick()) : marker,
           name: fitName(model.name, config.nameMax),
           detail: runningServer ? serverDetail(runningServer) : nested ? null : "\u043D\u0435 \u0437\u0430\u043F\u0443\u0449\u0435\u043D\u0430",
           agents

@@ -13,12 +13,14 @@ import {
   serverDetail,
 } from "./servers.js";
 import { fitName, run, sameModel } from "./util.js";
+import { estimateNeed, fileSize, formatBytes, readMemory } from "./memory.js";
 import * as launchd from "./launchd.js";
 import { collectAgents, formatAgentRow, blinking } from "./agents.js";
 import { blockElement, fallbackElement, logElement } from "./ui.js";
 
 const ERROR_TTL_MS = 10_000;
 const TICK_MS = 400;
+const MEMORY_NOTICE_MS = 5_000;
 
 export default define({
   id: "local-models",
@@ -32,6 +34,8 @@ export default define({
     const [error, setError] = createSignal(null);
     const [agentGroups, setAgentGroups] = createSignal(new Map());
     const [tick, setTick] = createSignal(0);
+    // Нехватка памяти: красный мигающий маркер на 5 с у конкретной модели.
+    const [notice, setNotice] = createSignal(null);
     const attempted = new Set();
     // Работа до старта плагина не показывается: после рестарта блок пуст.
     const since = Date.now();
@@ -137,6 +141,41 @@ export default define({
       await stopServers(parseServers(psOut).map((server) => server.pid));
     }
 
+    // Перед запуском: хватит ли памяти на файл модели + draft + запас.
+    // Не читается — пропускаем (fail-open): сломанный парсер не должен
+    // блокировать запуск. Возвращает true, если стартовать можно.
+    async function memoryGuard(model, draftPath) {
+      if (!config.memory.enabled) return true;
+      const mem = await readMemory({ purgeable: config.memory.purgeable });
+      if (!mem) return true;
+
+      const need = estimateNeed({
+        modelBytes: fileSize(model.path),
+        draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
+        headroomBytes: config.memory.headroomBytes,
+      });
+      const available = mem.available + (config.memory.countSwap ? mem.swapFree : 0);
+      if (available >= need) return true;
+
+      setNotice({ file: model.file, until: Date.now() + MEMORY_NOTICE_MS });
+      // В рантайме toast — стек с .show(), в типах — функция: поддерживаем оба.
+      const toast = ctx.ui?.toast;
+      const payload = {
+        variant: "error",
+        title: config.title,
+        message: `Недостаточно памяти: нужно ${formatBytes(need)}, доступно ${formatBytes(available)}`,
+        duration: MEMORY_NOTICE_MS,
+      };
+      try {
+        if (typeof toast === "function") toast(payload);
+        else if (toast && typeof toast.show === "function") toast.show(payload);
+        else fail(payload.message);
+      } catch {
+        /* toast недоступен — остаётся мигающий маркер */
+      }
+      return false;
+    }
+
     // Клик: запущена — выгружаем, не запущена — поднимаем.
     // launchd-агент (если plist указывает на эту модель) важнее spawn.
     async function toggleModel(model) {
@@ -161,6 +200,12 @@ export default define({
         return;
       }
 
+      // Выгружать проще, чем запускать: проверка только на старте и до того,
+      // как гасим уже работающие модели.
+      const liveDraft = servers.find((server) => server.draftPath)?.draftPath ?? null;
+      const draftPath = liveDraft || plist?.draftPath || null;
+      if (!(await memoryGuard(model, draftPath))) return;
+
       // Порт один: перед запуском гасим всё, что уже висит
       if (servers.length > 0) await stopServers(servers.map((server) => server.pid));
 
@@ -180,8 +225,6 @@ export default define({
           fail(`нет модели: ${model.path}`);
           return;
         }
-        const liveDraft = servers.find((server) => server.draftPath)?.draftPath ?? null;
-        const draftPath = liveDraft || plist?.draftPath || null;
         const draftArgs =
           draftPath && draftPath !== model.path ? ["--spec-draft-model", draftPath] : [];
         try {
@@ -262,9 +305,14 @@ export default define({
           runningServer &&
           (sameModel(activeModel, runningServer.name) || sameModel(activeModel, runningServer.model));
 
-        // Пока на модели идёт задача, её кружок мигает.
+        // Пока на модели идёт задача, её кружок мигает. Красный мигающий —
+        // 5 с после отказа в памяти.
         const agents = runningServer ? agentRowsFor(runningServer) : [];
         const busy = agents.some((agent) => agent.running);
+        const memoryNotice = notice();
+        const flagged = Boolean(
+          memoryNotice && memoryNotice.file === model.file && memoryNotice.until > Date.now()
+        );
 
         rows.push({
           kind: "model",
@@ -273,7 +321,8 @@ export default define({
           active: Boolean(isActive),
           nested,
           draftUp: Boolean(draftOwner),
-          marker: busy ? blinking(tick()) : marker,
+          notice: flagged,
+          marker: busy || flagged ? blinking(tick()) : marker,
           name: fitName(model.name, config.nameMax),
           detail: runningServer ? serverDetail(runningServer) : nested ? null : "не запущена",
           agents,

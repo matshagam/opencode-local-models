@@ -58,7 +58,11 @@ export function blockElement({
         jsx("text", {
           children: row.marker,
           style: {
-            fg: row.running || row.draftUp ? colors.success : colors.muted,
+            fg: row.notice
+              ? colors.error
+              : row.running || row.draftUp
+                ? colors.success
+                : colors.muted,
           },
         }),
         jsx("text", {

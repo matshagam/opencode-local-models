@@ -1,0 +1,78 @@
+import { statSync } from "node:fs";
+import { run } from "./util.js";
+
+const GIB = 1024 ** 3;
+const MIB = 1024 ** 2;
+
+// vm_stat: "Pages free:   13204." — значение с точкой на конце.
+export function parseVmStat(text) {
+  const pages = {};
+  for (const line of String(text ?? "").split("\n")) {
+    const match = /^([^:]+):\s+(\d+)/.exec(line.trim());
+    if (!match) continue;
+    pages[match[1].trim().replace(/^"|"$/g, "")] = Number(match[2]);
+  }
+  return pages;
+}
+
+// vm.swapusage: "total = 5120.00M  used = 3501.00M  free = 1619.00M  (encrypted)"
+export function parseSwapFree(text) {
+  const match = /free\s*=\s*([\d.]+)\s*([KMG])/i.exec(String(text ?? ""));
+  if (!match) return null;
+  const unit = { K: 1024, M: MIB, G: GIB }[match[2].toUpperCase()];
+  return Math.round(Number(match[1]) * unit);
+}
+
+// Свободная память: free + inactive + speculative (+ purgeable, если включено).
+// Wired и active не трогаем: система их не отдаст без свопа.
+export function availableBytes({ pages, pageSize, purgeable = true }) {
+  const names = ["Pages free", "Pages inactive", "Pages speculative"];
+  if (purgeable) names.push("Pages purgeable");
+  const count = names.reduce((sum, name) => sum + (Number(pages?.[name]) || 0), 0);
+  return count * (Number(pageSize) || 0);
+}
+
+export function formatBytes(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return "0G";
+  if (value >= GIB) return `${(value / GIB).toFixed(1)}G`;
+  return `${Math.max(1, Math.round(value / MIB))}M`;
+}
+
+export function fileSize(path) {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+}
+
+export function estimateNeed({ modelBytes = 0, draftBytes = 0, headroomBytes = 0 }) {
+  return Math.max(0, modelBytes) + Math.max(0, draftBytes) + Math.max(0, headroomBytes);
+}
+
+// Снимок памяти или null, если прочитать не удалось (тогда запуск не блокируем).
+export async function readMemory({ purgeable = true } = {}) {
+  const [vmStat, pageSizeRaw, swapRaw] = await Promise.all([
+    run("vm_stat", []),
+    run("sysctl", ["-n", "hw.pagesize"]),
+    run("sysctl", ["-n", "vm.swapusage"]),
+  ]);
+  if (!vmStat.trim()) return null;
+  const pageSize = Number(String(pageSizeRaw).trim());
+  if (!Number.isFinite(pageSize) || pageSize <= 0) return null;
+  const pages = parseVmStat(vmStat);
+  if (Object.keys(pages).length === 0) return null;
+  return {
+    available: availableBytes({ pages, pageSize, purgeable }),
+    swapFree: parseSwapFree(swapRaw) ?? 0,
+  };
+}
+
+export function checkMemory({ need, available, minAvailable = 0 }) {
+  return {
+    ok: available >= Math.max(need, minAvailable),
+    need,
+    available,
+  };
+}

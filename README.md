@@ -85,6 +85,12 @@ All options are optional; defaults target a macOS setup with llama.cpp in
         "refreshMs": 5000,
         "sidebarWidth": 40,
         "title": "Local server",
+        "memory": {
+          "enabled": true,
+          "headroomGb": 1,
+          "purgeable": true,
+          "countSwap": false
+        },
         "launchd": {
           "label": "local.llm.llama-server",
           "plist": "~/Library/LaunchAgents/local.llm.llama-server.plist"
@@ -106,6 +112,10 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 | `refreshMs` | `5000` | Poll interval |
 | `sidebarWidth` | `40` | Sidebar width in columns (name truncation) |
 | `title` | `Local server` | Block title |
+| `memory.enabled` | `true` | Check free memory before starting a model |
+| `memory.headroomGb` | `1` | Extra space required on top of the model and draft files |
+| `memory.purgeable` | `true` | Count `Pages purgeable` as available |
+| `memory.countSwap` | `false` | Add free swap to the available memory |
 | `launchd.label` | `local.llm.llama-server` | launchd agent label |
 | `launchd.plist` | `~/Library/LaunchAgents/local.llm.llama-server.plist` | Agent plist; falls back to `<modelsDir>/../<label>.plist` |
 
@@ -119,6 +129,13 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 
 ## How start/stop works
 
+- Before a start, free memory is compared with `model.gguf + draft.gguf + headroom`.
+  Free memory is `vm_stat` free + inactive + speculative (plus purgeable when
+  enabled) multiplied by the page size; swap is added only with `countSwap`.
+  When there is not enough memory the model does not start, already running
+  servers are left alone, the marker left of the name blinks red for 5 s and a
+  toast shows `нужно 15.2G, доступно 10.6G`. Unloading is never blocked, and a
+  failed `vm_stat`/`sysctl` read lets the start proceed.
 - The plist is `launchd.plist` when it exists, otherwise `<modelsDir>/../<label>.plist`.
   A plist kept next to the models therefore still supplies the draft model and
   the extra args.
@@ -136,6 +153,7 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 
 ```sh
 npm install
+npm test           # node --test: memory parser and thresholds
 npm run build      # esbuild -> dist/tui.js
 ```
 
