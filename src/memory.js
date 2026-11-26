@@ -76,3 +76,24 @@ export function checkMemory({ need, available, minAvailable = 0 }) {
     available,
   };
 }
+
+// kern.memorystatus_vm_pressure_level: 1 = normal, 2 = warning, 4 = critical.
+export const PRESSURE_WARNING = 2;
+
+export async function readPressure() {
+  const raw = await run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]);
+  const value = Number(String(raw ?? "").trim());
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+// Давление памяти честнее размера файла: macOS сжимает и свопит страницы,
+// а веса модели читаются mmap'ом и не обязаны все лежать в RAM.
+export function checkPressure({ pressure, available, minAvailable = 0 }) {
+  if (pressure !== null && pressure !== undefined && pressure >= PRESSURE_WARNING) {
+    return { ok: false, reason: "pressure", pressure, available };
+  }
+  if (available < minAvailable) {
+    return { ok: false, reason: "low", available, minAvailable };
+  }
+  return { ok: true, pressure, available };
+}

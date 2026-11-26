@@ -87,6 +87,8 @@ All options are optional; defaults target a macOS setup with llama.cpp in
         "title": "Local server",
         "memory": {
           "enabled": true,
+          "mode": "pressure",
+          "minAvailableGb": 2,
           "headroomGb": 1,
           "purgeable": true,
           "countSwap": false
@@ -113,7 +115,9 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 | `sidebarWidth` | `40` | Sidebar width in columns (name truncation) |
 | `title` | `Local server` | Block title |
 | `memory.enabled` | `true` | Check free memory before starting a model |
-| `memory.headroomGb` | `1` | Extra space required on top of the model and draft files |
+| `memory.mode` | `pressure` | `pressure`: refuse under memory pressure or below the floor; `size`: compare with the model and draft files |
+| `memory.minAvailableGb` | `2` | Minimum free memory for `pressure` mode |
+| `memory.headroomGb` | `1` | Extra space required on top of the model and draft files (`size` mode) |
 | `memory.purgeable` | `true` | Count `Pages purgeable` as available |
 | `memory.countSwap` | `false` | Add free swap to the available memory |
 | `launchd.label` | `local.llm.llama-server` | launchd agent label |
@@ -129,13 +133,20 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 
 ## How start/stop works
 
-- Before a start, free memory is compared with `model.gguf + draft.gguf + headroom`.
-  Free memory is `vm_stat` free + inactive + speculative (plus purgeable when
-  enabled) multiplied by the page size; swap is added only with `countSwap`.
-  When there is not enough memory the model does not start, already running
-  servers are left alone, the marker left of the name blinks red for 5 s and a
-  toast shows `нужно 15.2G, доступно 10.6G`. Unloading is never blocked, and a
-  failed `vm_stat`/`sysctl` read lets the start proceed.
+- Before a start, memory is checked. Free memory is `vm_stat` free + inactive
+  + speculative (plus purgeable when enabled) multiplied by the page size; swap
+  is added only with `countSwap`.
+  - `pressure` (default): refuse when
+    `kern.memorystatus_vm_pressure_level >= 2` or free memory is below
+    `minAvailableGb`. This is the honest signal on macOS: weights are mmap'ed
+    and the system compresses and swaps, so a 13.6G model runs fine with 11G
+    free even though the file never fully fits.
+  - `size`: refuse when free memory is less than
+    `model.gguf + draft.gguf + headroom`.
+- On a refusal the model does not start, already running servers are left
+  alone, the marker left of the name blinks red for 5 s and a toast shows the
+  numbers (`Мало памяти: свободно 1.8G, минимум 2.0G`). Unloading is never
+  blocked, and a failed `vm_stat`/`sysctl` read lets the start proceed.
 - The plist is `launchd.plist` when it exists, otherwise `<modelsDir>/../<label>.plist`.
   A plist kept next to the models therefore still supplies the draft model and
   the extra args.

@@ -26,9 +26,13 @@ export const DEFAULTS = {
   sidebarWidth: 40,
   title: "Local server",
   logLines: 40,
-  // Перед запуском сверяем размер файлов модели с доступной памятью.
+  // Перед запуском проверяем, выдержит ли система ещё одну модель.
+  // "pressure" — отказ только при давлении памяти или нехватке минимума;
+  // "size" — строгое сравнение с размером файлов модели и draft.
   memory: {
     enabled: true,
+    mode: "pressure",
+    minAvailableGb: 2,
     headroomGb: 1,
     purgeable: true,
     countSwap: false,
@@ -65,6 +69,9 @@ export function loadConfig(options = {}) {
     logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
     memory: {
       enabled: memory.enabled !== false,
+      mode: memory.mode === "size" ? "size" : "pressure",
+      minAvailableBytes:
+        Math.max(0, Number(pick(memory.minAvailableGb, DEFAULTS.memory.minAvailableGb)) || 0) * GIB,
       headroomBytes:
         Math.max(0, Number(pick(memory.headroomGb, DEFAULTS.memory.headroomGb)) || 0) * GIB,
       purgeable: memory.purgeable !== false,

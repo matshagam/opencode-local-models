@@ -81,9 +81,13 @@ var DEFAULTS = {
   sidebarWidth: 40,
   title: "Local server",
   logLines: 40,
-  // Перед запуском сверяем размер файлов модели с доступной памятью.
+  // Перед запуском проверяем, выдержит ли система ещё одну модель.
+  // "pressure" — отказ только при давлении памяти или нехватке минимума;
+  // "size" — строгое сравнение с размером файлов модели и draft.
   memory: {
     enabled: true,
+    mode: "pressure",
+    minAvailableGb: 2,
     headroomGb: 1,
     purgeable: true,
     countSwap: false
@@ -117,6 +121,8 @@ function loadConfig(options = {}) {
     logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
     memory: {
       enabled: memory.enabled !== false,
+      mode: memory.mode === "size" ? "size" : "pressure",
+      minAvailableBytes: Math.max(0, Number(pick(memory.minAvailableGb, DEFAULTS.memory.minAvailableGb)) || 0) * GIB,
       headroomBytes: Math.max(0, Number(pick(memory.headroomGb, DEFAULTS.memory.headroomGb)) || 0) * GIB,
       purgeable: memory.purgeable !== false,
       countSwap: memory.countSwap === true
@@ -275,6 +281,28 @@ async function readMemory({ purgeable = true } = {}) {
     available: availableBytes({ pages, pageSize, purgeable }),
     swapFree: parseSwapFree(swapRaw) ?? 0
   };
+}
+function checkMemory({ need, available, minAvailable = 0 }) {
+  return {
+    ok: available >= Math.max(need, minAvailable),
+    need,
+    available
+  };
+}
+var PRESSURE_WARNING = 2;
+async function readPressure() {
+  const raw = await run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]);
+  const value = Number(String(raw ?? "").trim());
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+function checkPressure({ pressure, available, minAvailable = 0 }) {
+  if (pressure !== null && pressure !== void 0 && pressure >= PRESSURE_WARNING) {
+    return { ok: false, reason: "pressure", pressure, available };
+  }
+  if (available < minAvailable) {
+    return { ok: false, reason: "low", available, minAvailable };
+  }
+  return { ok: true, pressure, available };
 }
 
 // src/launchd.js
@@ -759,19 +787,33 @@ var tui_default = define({
       if (!config.memory.enabled) return true;
       const mem = await readMemory({ purgeable: config.memory.purgeable });
       if (!mem) return true;
-      const need = estimateNeed({
-        modelBytes: fileSize(model.path),
-        draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
-        headroomBytes: config.memory.headroomBytes
-      });
       const available = mem.available + (config.memory.countSwap ? mem.swapFree : 0);
-      if (available >= need) return true;
+      let verdict;
+      let message;
+      if (config.memory.mode === "size") {
+        const need = estimateNeed({
+          modelBytes: fileSize(model.path),
+          draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
+          headroomBytes: config.memory.headroomBytes
+        });
+        verdict = checkMemory({ need, available });
+        message = `\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u043D\u0443\u0436\u043D\u043E ${formatBytes(verdict.need)}, \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E ${formatBytes(verdict.available)}`;
+      } else {
+        const pressure = await readPressure();
+        verdict = checkPressure({
+          pressure,
+          available,
+          minAvailable: config.memory.minAvailableBytes
+        });
+        message = verdict.reason === "pressure" ? `\u041C\u0430\u043B\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u0441\u0438\u0441\u0442\u0435\u043C\u0430 \u043F\u043E\u0434 \u0434\u0430\u0432\u043B\u0435\u043D\u0438\u0435\u043C, \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E ${formatBytes(available)}` : `\u041C\u0430\u043B\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E ${formatBytes(available)}, \u043C\u0438\u043D\u0438\u043C\u0443\u043C ${formatBytes(config.memory.minAvailableBytes)}`;
+      }
+      if (verdict.ok) return true;
       setNotice({ file: model.file, until: Date.now() + MEMORY_NOTICE_MS });
       const toast = ctx.ui?.toast;
       const payload = {
         variant: "error",
         title: config.title,
-        message: `\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u043D\u0443\u0436\u043D\u043E ${formatBytes(need)}, \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E ${formatBytes(available)}`,
+        message,
         duration: MEMORY_NOTICE_MS
       };
       try {

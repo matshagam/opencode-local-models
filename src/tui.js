@@ -13,7 +13,15 @@ import {
   serverDetail,
 } from "./servers.js";
 import { fitName, run, sameModel } from "./util.js";
-import { estimateNeed, fileSize, formatBytes, readMemory } from "./memory.js";
+import {
+  checkMemory,
+  checkPressure,
+  estimateNeed,
+  fileSize,
+  formatBytes,
+  readMemory,
+  readPressure,
+} from "./memory.js";
 import * as launchd from "./launchd.js";
 import { collectAgents, formatAgentRow, blinking } from "./agents.js";
 import { blockElement, fallbackElement, logElement } from "./ui.js";
@@ -141,21 +149,39 @@ export default define({
       await stopServers(parseServers(psOut).map((server) => server.pid));
     }
 
-    // Перед запуском: хватит ли памяти на файл модели + draft + запас.
-    // Не читается — пропускаем (fail-open): сломанный парсер не должен
-    // блокировать запуск. Возвращает true, если стартовать можно.
+    // Перед запуском: выдержит ли система ещё одну модель.
+    // pressure — давление памяти или нехватка минимума; size — строгое
+    // сравнение с размером файлов. Не читается — пропускаем (fail-open):
+    // сломанный парсер не должен блокировать запуск.
     async function memoryGuard(model, draftPath) {
       if (!config.memory.enabled) return true;
       const mem = await readMemory({ purgeable: config.memory.purgeable });
       if (!mem) return true;
-
-      const need = estimateNeed({
-        modelBytes: fileSize(model.path),
-        draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
-        headroomBytes: config.memory.headroomBytes,
-      });
       const available = mem.available + (config.memory.countSwap ? mem.swapFree : 0);
-      if (available >= need) return true;
+
+      let verdict;
+      let message;
+      if (config.memory.mode === "size") {
+        const need = estimateNeed({
+          modelBytes: fileSize(model.path),
+          draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
+          headroomBytes: config.memory.headroomBytes,
+        });
+        verdict = checkMemory({ need, available });
+        message = `Недостаточно памяти: нужно ${formatBytes(verdict.need)}, доступно ${formatBytes(verdict.available)}`;
+      } else {
+        const pressure = await readPressure();
+        verdict = checkPressure({
+          pressure,
+          available,
+          minAvailable: config.memory.minAvailableBytes,
+        });
+        message =
+          verdict.reason === "pressure"
+            ? `Мало памяти: система под давлением, свободно ${formatBytes(available)}`
+            : `Мало памяти: свободно ${formatBytes(available)}, минимум ${formatBytes(config.memory.minAvailableBytes)}`;
+      }
+      if (verdict.ok) return true;
 
       setNotice({ file: model.file, until: Date.now() + MEMORY_NOTICE_MS });
       // В рантайме toast — стек с .show(), в типах — функция: поддерживаем оба.
@@ -163,7 +189,7 @@ export default define({
       const payload = {
         variant: "error",
         title: config.title,
-        message: `Недостаточно памяти: нужно ${formatBytes(need)}, доступно ${formatBytes(available)}`,
+        message,
         duration: MEMORY_NOTICE_MS,
       };
       try {

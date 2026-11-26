@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   availableBytes,
   checkMemory,
+  checkPressure,
   estimateNeed,
   formatBytes,
   parseSwapFree,
@@ -75,4 +76,23 @@ test("formatBytes prints gigabytes and megabytes", () => {
   assert.equal(formatBytes(639447744), "610M");
   assert.equal(formatBytes(0), "0G");
   assert.equal(formatBytes(null), "0G");
+});
+
+test("checkPressure allows a normal system with enough free memory", () => {
+  const verdict = checkPressure({ pressure: 1, available: 11 * 1024 ** 3, minAvailable: 2 * 1024 ** 3 });
+  assert.equal(verdict.ok, true);
+});
+
+test("checkPressure refuses under pressure or below the floor", () => {
+  const under = checkPressure({ pressure: 2, available: 11 * 1024 ** 3, minAvailable: 2 * 1024 ** 3 });
+  assert.equal(under.ok, false);
+  assert.equal(under.reason, "pressure");
+
+  const low = checkPressure({ pressure: 1, available: 1024 ** 3, minAvailable: 2 * 1024 ** 3 });
+  assert.equal(low.ok, false);
+  assert.equal(low.reason, "low");
+
+  // Давление не прочиталось — решает только минимум свободной памяти.
+  const unknown = checkPressure({ pressure: null, available: 11 * 1024 ** 3, minAvailable: 2 * 1024 ** 3 });
+  assert.equal(unknown.ok, true);
 });
