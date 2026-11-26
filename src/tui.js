@@ -106,7 +106,7 @@ export default define({
         });
         setAgentGroups(groups);
       } catch (err) {
-        fail(`опрос серверов: ${err?.message ?? err}`);
+        fail(`server poll: ${err?.message ?? err}`);
       }
     }
 
@@ -172,7 +172,7 @@ export default define({
       toast({
         variant: "warning",
         title: config.title,
-        message: "Следующий старт без проверки памяти",
+        message: "Next start skips the memory check",
         duration: MEMORY_NOTICE_MS,
       });
     }
@@ -198,7 +198,7 @@ export default define({
         toast({
           variant: "warning",
           title: config.title,
-          message: "Старт без проверки памяти",
+          message: "Starting without the memory check",
           duration: MEMORY_NOTICE_MS,
         });
         return true;
@@ -219,8 +219,8 @@ export default define({
         });
         message =
           verdict.reason === "pressure"
-            ? `Мало памяти: система под давлением, свободно ${formatBytes(available)}`
-            : `Мало памяти: свободно ${formatBytes(available)}, минимум ${formatBytes(config.memory.minAvailableBytes)}`;
+            ? `Low memory: system under pressure, ${formatBytes(available)} free`
+            : `Low memory: ${formatBytes(available)} free, ${formatBytes(config.memory.minAvailableBytes)} required`;
       } else {
         const need = estimateFootprint({
           modelBytes: fileSize(model.path),
@@ -230,7 +230,7 @@ export default define({
           kvPerToken: config.memory.kvPerTokenBytes,
         });
         verdict = checkMemory({ need, available });
-        message = `Недостаточно памяти: нужно ${formatBytes(verdict.need)}, доступно ${formatBytes(verdict.available)}`;
+        message = `Not enough memory: need ${formatBytes(verdict.need)}, ${formatBytes(verdict.available)} free`;
       }
       if (verdict.ok) return true;
 
@@ -283,11 +283,11 @@ export default define({
           await launchd.unload(config);
         }
         if (!existsSync(config.bin)) {
-          fail(`нет llama-server: ${config.bin}`);
+          fail(`llama-server not found: ${config.bin}`);
           return;
         }
         if (!existsSync(model.path)) {
-          fail(`нет модели: ${model.path}`);
+          fail(`model not found: ${model.path}`);
           return;
         }
         const draftArgs =
@@ -306,10 +306,10 @@ export default define({
             ],
             { detached: true, stdio: ["ignore", out, out] }
           );
-          child.on("error", (err) => fail(`запуск: ${err?.message ?? err}`));
+          child.on("error", (err) => fail(`start: ${err?.message ?? err}`));
           child.unref();
         } catch (err) {
-          fail(`запуск: ${err?.message ?? err}`);
+          fail(`start: ${err?.message ?? err}`);
           return;
         }
       }
@@ -401,7 +401,7 @@ export default define({
       );
 
       if (models.length === 0) {
-        rows.push({ kind: "text", text: `нет моделей в ${config.modelsDir}`, tone: "muted" });
+        rows.push({ kind: "text", text: `no models in ${config.modelsDir}`, tone: "muted" });
       }
 
       for (let i = 0; i < models.length; i++) {
@@ -437,7 +437,7 @@ export default define({
           notice: flagged,
           marker: busy || flagged ? blinking(tick()) : marker,
           name: fitName(model.name, config.nameMax),
-          detail: runningServer ? serverDetail(runningServer) : nested ? null : "не запущена",
+          detail: runningServer ? serverDetail(runningServer) : nested ? null : "not running",
           agents,
         });
       }
@@ -445,14 +445,14 @@ export default define({
       if (snap.portBusy) {
         rows.push({
           kind: "text",
-          text: `порт :${config.port} занят другим процессом`,
+          text: `port :${config.port} is busy`,
           tone: "warn",
         });
       }
 
       const problem = error();
       if (problem) {
-        rows.unshift({ kind: "text", text: `ошибка: ${problem}`, tone: "error" });
+        rows.unshift({ kind: "text", text: `error: ${problem}`, tone: "error" });
       }
 
       return rows;
@@ -469,7 +469,7 @@ export default define({
             line.length > maxWidth ? line.slice(0, maxWidth - 1) + "…" : line
           );
       } catch {
-        return [`не удалось прочитать ${config.logFile}`];
+        return [`cannot read ${config.logFile}`];
       }
     }
 
@@ -510,7 +510,7 @@ export default define({
               try {
                 ctx.ui.router.navigate({ type: "session", sessionID: key });
               } catch (err) {
-                fail(`переход в сессию: ${err?.message ?? err}`);
+                fail(`open session: ${err?.message ?? err}`);
               }
             },
           });
@@ -520,7 +520,7 @@ export default define({
           return fallbackElement({
             theme: ctx.theme,
             title: config.title,
-            message: `ошибка отрисовки: ${err?.message ?? err}`,
+            message: `render error: ${err?.message ?? err}`,
           });
         }
       },

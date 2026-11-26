@@ -51,12 +51,12 @@ export async function load(config) {
     await run("launchctl", ["bootstrap", `gui/${UID}`, plist]);
   }
   if (await waitFor(() => agentLoaded(label))) return { ok: true };
-  return { ok: false, error: `не удалось загрузить агент ${label}` };
+  return { ok: false, error: `failed to load agent ${label}` };
 }
 
 export async function unload(config) {
   const { label } = config.launchd;
   await run("launchctl", ["bootout", `gui/${UID}/${label}`]);
   if (await waitFor(async () => !(await agentLoaded(label)), 8000)) return { ok: true };
-  return { ok: false, error: `агент ${label} всё ещё загружен` };
+  return { ok: false, error: `agent ${label} is still loaded` };
 }

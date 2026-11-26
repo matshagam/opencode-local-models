@@ -199,7 +199,7 @@ async function probeHealth(server, timeoutMs = 900) {
       signal: controller.signal
     });
     if (res.ok) return "ready";
-    if (res.status === 503) return "\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430";
+    if (res.status === 503) return "loading";
     return `http ${res.status}`;
   } catch {
     return "no answer";
@@ -369,13 +369,13 @@ async function load(config) {
     await run("launchctl", ["bootstrap", `gui/${UID}`, plist]);
   }
   if (await waitFor(() => agentLoaded(label))) return { ok: true };
-  return { ok: false, error: `\u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442 ${label}` };
+  return { ok: false, error: `failed to load agent ${label}` };
 }
 async function unload(config) {
   const { label } = config.launchd;
   await run("launchctl", ["bootout", `gui/${UID}/${label}`]);
   if (await waitFor(async () => !await agentLoaded(label), 8e3)) return { ok: true };
-  return { ok: false, error: `\u0430\u0433\u0435\u043D\u0442 ${label} \u0432\u0441\u0451 \u0435\u0449\u0451 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D` };
+  return { ok: false, error: `agent ${label} is still loaded` };
 }
 
 // src/agents.js
@@ -684,7 +684,7 @@ function logElement({ theme, title, lines }) {
       children: line.replaceAll(" ", "\xA0") || "\xA0",
       fg: colors.muted
     })
-  ) : [jsx("text", { children: "\u043B\u043E\u0433 \u043F\u0443\u0441\u0442", fg: colors.muted })];
+  ) : [jsx("text", { children: "log is empty", fg: colors.muted })];
   return jsx("box", {
     flexDirection: "column",
     gap: 0,
@@ -772,7 +772,7 @@ var tui_default = define({
         });
         setAgentGroups(groups);
       } catch (err) {
-        fail(`\u043E\u043F\u0440\u043E\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u043E\u0432: ${err?.message ?? err}`);
+        fail(`server poll: ${err?.message ?? err}`);
       }
     }
     function alive(pid) {
@@ -829,7 +829,7 @@ var tui_default = define({
       toast({
         variant: "warning",
         title: config.title,
-        message: "\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u0441\u0442\u0430\u0440\u0442 \u0431\u0435\u0437 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u043F\u0430\u043C\u044F\u0442\u0438",
+        message: "Next start skips the memory check",
         duration: MEMORY_NOTICE_MS
       });
     }
@@ -847,7 +847,7 @@ var tui_default = define({
         toast({
           variant: "warning",
           title: config.title,
-          message: "\u0421\u0442\u0430\u0440\u0442 \u0431\u0435\u0437 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u043F\u0430\u043C\u044F\u0442\u0438",
+          message: "Starting without the memory check",
           duration: MEMORY_NOTICE_MS
         });
         return true;
@@ -864,7 +864,7 @@ var tui_default = define({
           available,
           minAvailable: config.memory.minAvailableBytes
         });
-        message = verdict.reason === "pressure" ? `\u041C\u0430\u043B\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u0441\u0438\u0441\u0442\u0435\u043C\u0430 \u043F\u043E\u0434 \u0434\u0430\u0432\u043B\u0435\u043D\u0438\u0435\u043C, \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E ${formatBytes(available)}` : `\u041C\u0430\u043B\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E ${formatBytes(available)}, \u043C\u0438\u043D\u0438\u043C\u0443\u043C ${formatBytes(config.memory.minAvailableBytes)}`;
+        message = verdict.reason === "pressure" ? `Low memory: system under pressure, ${formatBytes(available)} free` : `Low memory: ${formatBytes(available)} free, ${formatBytes(config.memory.minAvailableBytes)} required`;
       } else {
         const need = estimateFootprint({
           modelBytes: fileSize(model.path),
@@ -874,7 +874,7 @@ var tui_default = define({
           kvPerToken: config.memory.kvPerTokenBytes
         });
         verdict = checkMemory({ need, available });
-        message = `\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u043D\u0443\u0436\u043D\u043E ${formatBytes(verdict.need)}, \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E ${formatBytes(verdict.available)}`;
+        message = `Not enough memory: need ${formatBytes(verdict.need)}, ${formatBytes(verdict.available)} free`;
       }
       if (verdict.ok) return true;
       setNotice({ file: model.file, until: Date.now() + MEMORY_NOTICE_MS });
@@ -915,11 +915,11 @@ var tui_default = define({
           await unload(config);
         }
         if (!existsSync2(config.bin)) {
-          fail(`\u043D\u0435\u0442 llama-server: ${config.bin}`);
+          fail(`llama-server not found: ${config.bin}`);
           return;
         }
         if (!existsSync2(model.path)) {
-          fail(`\u043D\u0435\u0442 \u043C\u043E\u0434\u0435\u043B\u0438: ${model.path}`);
+          fail(`model not found: ${model.path}`);
           return;
         }
         const draftArgs = draftPath && draftPath !== model.path ? ["--spec-draft-model", draftPath] : [];
@@ -941,10 +941,10 @@ var tui_default = define({
             ],
             { detached: true, stdio: ["ignore", out, out] }
           );
-          child.on("error", (err) => fail(`\u0437\u0430\u043F\u0443\u0441\u043A: ${err?.message ?? err}`));
+          child.on("error", (err) => fail(`start: ${err?.message ?? err}`));
           child.unref();
         } catch (err) {
-          fail(`\u0437\u0430\u043F\u0443\u0441\u043A: ${err?.message ?? err}`);
+          fail(`start: ${err?.message ?? err}`);
           return;
         }
       }
@@ -1019,7 +1019,7 @@ var tui_default = define({
         ].filter(Boolean)
       );
       if (models.length === 0) {
-        rows.push({ kind: "text", text: `\u043D\u0435\u0442 \u043C\u043E\u0434\u0435\u043B\u0435\u0439 \u0432 ${config.modelsDir}`, tone: "muted" });
+        rows.push({ kind: "text", text: `no models in ${config.modelsDir}`, tone: "muted" });
       }
       for (let i = 0; i < models.length; i++) {
         const model = models[i];
@@ -1046,20 +1046,20 @@ var tui_default = define({
           notice: flagged,
           marker: busy || flagged ? blinking(tick()) : marker,
           name: fitName(model.name, config.nameMax),
-          detail: runningServer ? serverDetail(runningServer) : nested ? null : "\u043D\u0435 \u0437\u0430\u043F\u0443\u0449\u0435\u043D\u0430",
+          detail: runningServer ? serverDetail(runningServer) : nested ? null : "not running",
           agents
         });
       }
       if (snap.portBusy) {
         rows.push({
           kind: "text",
-          text: `\u043F\u043E\u0440\u0442 :${config.port} \u0437\u0430\u043D\u044F\u0442 \u0434\u0440\u0443\u0433\u0438\u043C \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u043E\u043C`,
+          text: `port :${config.port} is busy`,
           tone: "warn"
         });
       }
       const problem = error();
       if (problem) {
-        rows.unshift({ kind: "text", text: `\u043E\u0448\u0438\u0431\u043A\u0430: ${problem}`, tone: "error" });
+        rows.unshift({ kind: "text", text: `error: ${problem}`, tone: "error" });
       }
       return rows;
     }
@@ -1070,7 +1070,7 @@ var tui_default = define({
           (line) => line.length > maxWidth ? line.slice(0, maxWidth - 1) + "\u2026" : line
         );
       } catch {
-        return [`\u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C ${config.logFile}`];
+        return [`cannot read ${config.logFile}`];
       }
     }
     function showLog() {
@@ -1106,7 +1106,7 @@ var tui_default = define({
               try {
                 ctx.ui.router.navigate({ type: "session", sessionID: key });
               } catch (err) {
-                fail(`\u043F\u0435\u0440\u0435\u0445\u043E\u0434 \u0432 \u0441\u0435\u0441\u0441\u0438\u044E: ${err?.message ?? err}`);
+                fail(`open session: ${err?.message ?? err}`);
               }
             }
           });
@@ -1114,7 +1114,7 @@ var tui_default = define({
           return fallbackElement({
             theme: ctx.theme,
             title: config.title,
-            message: `\u043E\u0448\u0438\u0431\u043A\u0430 \u043E\u0442\u0440\u0438\u0441\u043E\u0432\u043A\u0438: ${err?.message ?? err}`
+            message: `render error: ${err?.message ?? err}`
           });
         }
       }

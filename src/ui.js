@@ -164,7 +164,7 @@ export function logElement({ theme, title, lines }) {
             fg: colors.muted,
           })
         )
-      : [jsx("text", { children: "лог пуст", fg: colors.muted })];
+      : [jsx("text", { children: "log is empty", fg: colors.muted })];
 
   return jsx("box", {
     flexDirection: "column",

@@ -18,7 +18,7 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
 ```
 
 - `•` green + details — server running
-- `•` grey + `не запущена` — not running, click to load
+- `•` grey + `not running` — idle, click to load
 - `↓` / `↑` — draft model embedded in another model's process; no own stats,
   no click. The arrow points at the owner row.
 
@@ -39,7 +39,7 @@ Work that happened before the plugin started is not shown: after a TUI restart
 the block is empty until a new task begins. When no session uses the model,
 nothing is added.
 
-The detail line ends with the `/health` state: `ready`, `загрузка` (llama.cpp
+The detail line ends with the `/health` state: `ready`, `loading` (llama.cpp
 answers 503 while the model is being mapped into memory), `http <code>` or
 `no answer`.
 
@@ -155,8 +155,8 @@ All options are optional; defaults target a macOS setup with llama.cpp in
   - The legacy `size` value maps to `footprint`.
 - On a refusal the model does not start, already running servers are left
   alone, the marker left of the name blinks red for 5 s and a toast shows the
-  numbers (`Недостаточно памяти: нужно 15.9G, доступно 11.0G`, or
-  `Мало памяти: свободно 1.8G, минимум 2.0G` in `pressure` mode). Unloading is
+  numbers (`Not enough memory: need 15.9G, 11.0G free`, or
+  `Low memory: 1.8G free, 2.0G required` in `pressure` mode). Unloading is
   never blocked, `/start-anyway-local-model` skips the guard once, and a failed
   `vm_stat`/`sysctl` read lets the start proceed.
 - The plist is `launchd.plist` when it exists, otherwise `<modelsDir>/../<label>.plist`.

@@ -51,7 +51,7 @@ export async function probeHealth(server, timeoutMs = 900) {
     });
     if (res.ok) return "ready";
     // llama.cpp отвечает 503, пока модель грузится в память
-    if (res.status === 503) return "загрузка";
+    if (res.status === 503) return "loading";
     return `http ${res.status}`;
   } catch {
     return "no answer";

@@ -27,7 +27,7 @@ test("loadConfig legacy size mode maps to footprint", () => {
 });
 
 test("loadConfig memory mode invalid", () => {
-  const config = loadConfig({ memory: { mode: "нечто" } });
+  const config = loadConfig({ memory: { mode: "nonsense" } });
   assert.strictEqual(config.memory.mode, "footprint");
 });
 
