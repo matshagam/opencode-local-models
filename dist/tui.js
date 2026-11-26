@@ -220,6 +220,11 @@ function probePort(host, port, timeoutMs = 600) {
     socket.once("error", () => done(false));
   });
 }
+function slotDecoded(slot) {
+  const nextToken = slot?.next_token;
+  const entry = Array.isArray(nextToken) ? nextToken[0] : nextToken;
+  return Number(entry?.n_decoded ?? 0);
+}
 function serverForModel(model, servers) {
   return servers.find((server) => server.model === baseName(model.path)) || null;
 }
@@ -980,7 +985,7 @@ var tui_default = define({
         }
         const at = Date.now();
         const task = slot.id_task ?? null;
-        const decoded = Number(slot.next_token?.n_decoded ?? 0);
+        const decoded = slotDecoded(slot);
         rateSamples.push({ task, decoded, at });
         rateSamples = rateSamples.filter((item) => item.task === task && at - item.at <= 2500);
         const first = rateSamples[0];

@@ -75,6 +75,14 @@ export function probePort(host, port, timeoutMs = 600) {
   });
 }
 
+// llama.cpp отдаёт next_token массивом (обычно из одного элемента);
+// поддерживаем и объект, если формат поменяется.
+export function slotDecoded(slot) {
+  const nextToken = slot?.next_token;
+  const entry = Array.isArray(nextToken) ? nextToken[0] : nextToken;
+  return Number(entry?.n_decoded ?? 0);
+}
+
 export function serverForModel(model, servers) {
   return servers.find((server) => server.model === baseName(model.path)) || null;
 }

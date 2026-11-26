@@ -11,6 +11,7 @@ import {
   probePort,
   serverForModel,
   serverDetail,
+  slotDecoded,
 } from "./servers.js";
 import { argOf, fitName, run, sameModel } from "./util.js";
 import {
@@ -357,7 +358,7 @@ export default define({
         }
         const at = Date.now();
         const task = slot.id_task ?? null;
-        const decoded = Number(slot.next_token?.n_decoded ?? 0);
+        const decoded = slotDecoded(slot);
         rateSamples.push({ task, decoded, at });
         rateSamples = rateSamples.filter((item) => item.task === task && at - item.at <= 2500);
         const first = rateSamples[0];
