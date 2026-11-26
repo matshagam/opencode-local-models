@@ -43,6 +43,13 @@ export function formatTokens(value) {
   return String(value);
 }
 
+// Скорость генерации для running-строки: "42/s", крупные значения — "1.2k/s".
+export function formatRate(tps) {
+  if (tps === null || tps === undefined || !Number.isFinite(tps) || tps < 0) return null;
+  if (tps >= 1000) return `${(tps / 1000).toFixed(1)}k/s`;
+  return `${Math.round(tps)}/s`;
+}
+
 export function formatDuration(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return "-";
   const total = Math.floor(ms / 1000);
@@ -194,14 +201,15 @@ function statusLabel(entry) {
   return entry.status;
 }
 
-// Строка агента для сайдбара: "[fixer] think 00:29".
-export function formatAgentRow(entry, { now }) {
+// Строка агента для сайдбара: "[fixer] think 00:29" или, пока шаг идёт,
+// "[fixer] think 42/s 00:29": в running-строке место токенов занимает
+// живая скорость генерации, потому что токенов у незавершённого шага ещё нет.
+export function formatAgentRow(entry, { now, tps = null }) {
   const duration = formatDuration((entry.running ? now : (entry.endedAt ?? now)) - entry.startedAt);
+  const rate = entry.running ? formatRate(tps) : null;
   return {
     key: entry.key,
     running: entry.running,
-    summary: `[${entry.role}] ${statusLabel(entry)} ${formatTokens(
-      entry.tokens
-    )} ${duration}`,
+    summary: `[${entry.role}] ${statusLabel(entry)} ${rate ?? formatTokens(entry.tokens)} ${duration}`,
   };
 }

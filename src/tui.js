@@ -12,11 +12,11 @@ import {
   serverForModel,
   serverDetail,
 } from "./servers.js";
-import { fitName, run, sameModel } from "./util.js";
+import { argOf, fitName, run, sameModel } from "./util.js";
 import {
   checkMemory,
   checkPressure,
-  estimateNeed,
+  estimateFootprint,
   fileSize,
   formatBytes,
   readMemory,
@@ -42,9 +42,13 @@ export default define({
     const [error, setError] = createSignal(null);
     const [agentGroups, setAgentGroups] = createSignal(new Map());
     const [tick, setTick] = createSignal(0);
+    // Живая скорость генерации для running-строки агента.
+    const [throughput, setThroughput] = createSignal(null);
     // Нехватка памяти: красный мигающий маркер на 5 с у конкретной модели.
     const [notice, setNotice] = createSignal(null);
     const attempted = new Set();
+    // Разовая команда «запустить всё равно»: действует на одну попытку старта.
+    let bypassNext = false;
     // Работа до старта плагина не показывается: после рестарта блок пуст.
     const since = Date.now();
     let errorTimer = null;
@@ -149,27 +153,63 @@ export default define({
       await stopServers(parseServers(psOut).map((server) => server.pid));
     }
 
+    // В рантайме toast — стек с .show(), в типах — функция: поддерживаем оба.
+    function toast(input) {
+      const api = ctx.ui?.toast;
+      try {
+        if (typeof api === "function") api(input);
+        else if (api && typeof api.show === "function") api.show(input);
+        else return false;
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function armBypass() {
+      bypassNext = true;
+      toast({
+        variant: "warning",
+        title: config.title,
+        message: "Следующий старт без проверки памяти",
+        duration: MEMORY_NOTICE_MS,
+      });
+    }
+
+    // Какой ctx будет у процесса: живой сервер, затем config.args, затем плист.
+    function ctxFor(servers, plist) {
+      const live = servers.find((server) => Number(server.ctx) > 0);
+      if (live) return Number(live.ctx);
+      const fromArgs = argOf(config.args, ["-c", "--ctx-size", "-ctx"]);
+      if (fromArgs) return Number(fromArgs);
+      return plist?.ctx ?? null;
+    }
+
     // Перед запуском: выдержит ли система ещё одну модель.
-    // pressure — давление памяти или нехватка минимума; size — строгое
-    // сравнение с размером файлов. Не читается — пропускаем (fail-open):
-    // сломанный парсер не должен блокировать запуск.
-    async function memoryGuard(model, draftPath) {
+    // footprint — файл модели + draft + KV по ctx + запас против свободной
+    // памяти; pressure — только давление памяти и нижний порог.
+    // Не читается — пропускаем (fail-open): сломанный парсер не должен
+    // блокировать запуск.
+    async function memoryGuard(model, draftPath, ctx) {
       if (!config.memory.enabled) return true;
+      if (bypassNext) {
+        bypassNext = false;
+        toast({
+          variant: "warning",
+          title: config.title,
+          message: "Старт без проверки памяти",
+          duration: MEMORY_NOTICE_MS,
+        });
+        return true;
+      }
+
       const mem = await readMemory({ purgeable: config.memory.purgeable });
       if (!mem) return true;
       const available = mem.available + (config.memory.countSwap ? mem.swapFree : 0);
 
       let verdict;
       let message;
-      if (config.memory.mode === "size") {
-        const need = estimateNeed({
-          modelBytes: fileSize(model.path),
-          draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
-          headroomBytes: config.memory.headroomBytes,
-        });
-        verdict = checkMemory({ need, available });
-        message = `Недостаточно памяти: нужно ${formatBytes(verdict.need)}, доступно ${formatBytes(verdict.available)}`;
-      } else {
+      if (config.memory.mode === "pressure") {
         const pressure = await readPressure();
         verdict = checkPressure({
           pressure,
@@ -180,24 +220,22 @@ export default define({
           verdict.reason === "pressure"
             ? `Мало памяти: система под давлением, свободно ${formatBytes(available)}`
             : `Мало памяти: свободно ${formatBytes(available)}, минимум ${formatBytes(config.memory.minAvailableBytes)}`;
+      } else {
+        const need = estimateFootprint({
+          modelBytes: fileSize(model.path),
+          draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
+          ctx: ctx ?? 0,
+          headroomBytes: config.memory.headroomBytes,
+          kvPerToken: config.memory.kvPerTokenBytes,
+        });
+        verdict = checkMemory({ need, available });
+        message = `Недостаточно памяти: нужно ${formatBytes(verdict.need)}, доступно ${formatBytes(verdict.available)}`;
       }
       if (verdict.ok) return true;
 
       setNotice({ file: model.file, until: Date.now() + MEMORY_NOTICE_MS });
-      // В рантайме toast — стек с .show(), в типах — функция: поддерживаем оба.
-      const toast = ctx.ui?.toast;
-      const payload = {
-        variant: "error",
-        title: config.title,
-        message,
-        duration: MEMORY_NOTICE_MS,
-      };
-      try {
-        if (typeof toast === "function") toast(payload);
-        else if (toast && typeof toast.show === "function") toast.show(payload);
-        else fail(payload.message);
-      } catch {
-        /* toast недоступен — остаётся мигающий маркер */
+      if (!toast({ variant: "error", title: config.title, message, duration: MEMORY_NOTICE_MS })) {
+        fail(message);
       }
       return false;
     }
@@ -230,7 +268,7 @@ export default define({
       // как гасим уже работающие модели.
       const liveDraft = servers.find((server) => server.draftPath)?.draftPath ?? null;
       const draftPath = liveDraft || plist?.draftPath || null;
-      if (!(await memoryGuard(model, draftPath))) return;
+      if (!(await memoryGuard(model, draftPath, ctxFor(servers, plist)))) return;
 
       // Порт один: перед запуском гасим всё, что уже висит
       if (servers.length > 0) await stopServers(servers.map((server) => server.pid));
@@ -286,6 +324,54 @@ export default define({
       );
     }
 
+    // Живая скорость из llama-server /slots: n_decoded растёт на ходу.
+    // Окно ~2 с сглаживает рывки, смена задачи сбрасывает выборку.
+    let rateSamples = [];
+    let sampling = false;
+    async function sampleThroughput() {
+      if (sampling) return;
+      const runningAgents = [...agentGroups().values()].some((list) =>
+        list.some((entry) => entry.running)
+      );
+      const server = snapshot().servers.find((item) => item.health === "ready" && item.port);
+      // /slots опрашиваем только когда кому-то реально нужна скорость.
+      if (!server || !runningAgents) {
+        rateSamples = [];
+        setThroughput(null);
+        return;
+      }
+      sampling = true;
+      try {
+        const url = `http://${server.host || config.host}:${server.port}/slots`;
+        const init = {};
+        // AbortSignal.timeout есть не во всех рантаймах хоста.
+        if (typeof AbortSignal?.timeout === "function") init.signal = AbortSignal.timeout(1500);
+        const res = await fetch(url, init);
+        if (!res.ok) throw new Error(String(res.status));
+        const slots = await res.json();
+        const slot = Array.isArray(slots) ? slots.find((item) => item.is_processing) : null;
+        if (!slot) {
+          rateSamples = [];
+          setThroughput(0);
+          return;
+        }
+        const at = Date.now();
+        const task = slot.id_task ?? null;
+        const decoded = Number(slot.next_token?.n_decoded ?? 0);
+        rateSamples.push({ task, decoded, at });
+        rateSamples = rateSamples.filter((item) => item.task === task && at - item.at <= 2500);
+        const first = rateSamples[0];
+        const seconds = (at - first.at) / 1000;
+        if (rateSamples.length < 2 || seconds < 0.5) return;
+        setThroughput(Math.max(0, (decoded - first.decoded) / seconds));
+      } catch {
+        rateSamples = [];
+        setThroughput(null);
+      } finally {
+        sampling = false;
+      }
+    }
+
     // Строки агентов для модели: работа идёт только у запущенного сервера.
     function agentRowsFor(server) {
       const now = Date.now();
@@ -294,7 +380,7 @@ export default define({
         groups.get(server.name) ??
         groups.get(String(server.name).toLowerCase()) ??
         [];
-      return list.map((entry) => formatAgentRow(entry, { now }));
+      return list.map((entry) => formatAgentRow(entry, { now, tps: throughput() }));
     }
 
     function formatRows(input) {
@@ -453,6 +539,15 @@ export default define({
             run: () => unloadAll(),
           },
           {
+            id: "local-models.start-anyway",
+            title: "Start local model without memory check",
+            description: "Skip the memory guard for the next model start",
+            group: "Session",
+            palette: true,
+            slash: { name: "start-anyway-local-model" },
+            run: () => armBypass(),
+          },
+          {
             id: "local-models.toggle",
             title: "Toggle local server block",
             description: "Collapse or expand the Local server sidebar block",
@@ -478,7 +573,10 @@ export default define({
 
     collect();
     const timer = setInterval(collect, config.refreshMs);
-    const ticker = setInterval(() => setTick((value) => value + 1), TICK_MS);
+    const ticker = setInterval(() => {
+      setTick((value) => value + 1);
+      void sampleThroughput();
+    }, TICK_MS);
     return () => {
       clearInterval(timer);
       clearInterval(ticker);

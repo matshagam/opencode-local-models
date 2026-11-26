@@ -82,13 +82,14 @@ var DEFAULTS = {
   title: "Local server",
   logLines: 40,
   // Перед запуском проверяем, выдержит ли система ещё одну модель.
-  // "pressure" — отказ только при давлении памяти или нехватке минимума;
-  // "size" — строгое сравнение с размером файлов модели и draft.
+  // "footprint" — файл модели + draft + KV по ctx + запас против свободной
+  // памяти; "pressure" — только давление памяти и нижний порог.
   memory: {
     enabled: true,
-    mode: "pressure",
+    mode: "footprint",
     minAvailableGb: 2,
     headroomGb: 1,
+    kvPerTokenKb: 64,
     purgeable: true,
     countSwap: false
   },
@@ -121,9 +122,11 @@ function loadConfig(options = {}) {
     logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
     memory: {
       enabled: memory.enabled !== false,
-      mode: memory.mode === "size" ? "size" : "pressure",
+      // Прежний "size" — это footprint без KV; отдельного режима не держим.
+      mode: memory.mode === "pressure" ? "pressure" : "footprint",
       minAvailableBytes: Math.max(0, Number(pick(memory.minAvailableGb, DEFAULTS.memory.minAvailableGb)) || 0) * GIB,
       headroomBytes: Math.max(0, Number(pick(memory.headroomGb, DEFAULTS.memory.headroomGb)) || 0) * GIB,
+      kvPerTokenBytes: Math.max(0, Number(pick(memory.kvPerTokenKb, DEFAULTS.memory.kvPerTokenKb)) || 0) * 1024,
       purgeable: memory.purgeable !== false,
       countSwap: memory.countSwap === true
     },
@@ -266,6 +269,17 @@ function fileSize(path) {
 function estimateNeed({ modelBytes = 0, draftBytes = 0, headroomBytes = 0 }) {
   return Math.max(0, modelBytes) + Math.max(0, draftBytes) + Math.max(0, headroomBytes);
 }
+var KV_BYTES_PER_TOKEN = 64 * 1024;
+function estimateKvBytes(ctx, perToken = KV_BYTES_PER_TOKEN) {
+  const tokens = Number(ctx);
+  const rate = Number(perToken);
+  if (!Number.isFinite(tokens) || tokens <= 0) return 0;
+  if (!Number.isFinite(rate) || rate <= 0) return 0;
+  return Math.round(tokens * rate);
+}
+function estimateFootprint({ modelBytes = 0, draftBytes = 0, ctx = 0, headroomBytes = 0, kvPerToken }) {
+  return estimateNeed({ modelBytes, draftBytes, headroomBytes }) + estimateKvBytes(ctx, kvPerToken);
+}
 async function readMemory({ purgeable = true } = {}) {
   const [vmStat, pageSizeRaw, swapRaw] = await Promise.all([
     run("vm_stat", []),
@@ -320,7 +334,12 @@ function plistInfo(plistPath) {
       "--model-draft",
       "--draft-model"
     ]);
-    return { modelPath, draftPath: draftPath || null };
+    const ctxRaw = argOf(args, ["-c", "--ctx-size", "-ctx"]);
+    return {
+      modelPath,
+      draftPath: draftPath || null,
+      ctx: ctxRaw ? Number(ctxRaw) : null
+    };
   } catch {
     return null;
   }
@@ -380,6 +399,11 @@ function formatTokens(value) {
   if (value >= 1e6) return `${Math.round(value / 1e6)}m`;
   if (value >= 1e3) return `${Math.round(value / 1e3)}k`;
   return String(value);
+}
+function formatRate(tps) {
+  if (tps === null || tps === void 0 || !Number.isFinite(tps) || tps < 0) return null;
+  if (tps >= 1e3) return `${(tps / 1e3).toFixed(1)}k/s`;
+  return `${Math.round(tps)}/s`;
 }
 function formatDuration(ms) {
   if (ms === null || ms === void 0 || !Number.isFinite(ms) || ms < 0) return "-";
@@ -504,14 +528,13 @@ function statusLabel(entry) {
   if (entry.status === "thinking") return "think";
   return entry.status;
 }
-function formatAgentRow(entry, { now }) {
+function formatAgentRow(entry, { now, tps = null }) {
   const duration = formatDuration((entry.running ? now : entry.endedAt ?? now) - entry.startedAt);
+  const rate = entry.running ? formatRate(tps) : null;
   return {
     key: entry.key,
     running: entry.running,
-    summary: `[${entry.role}] ${statusLabel(entry)} ${formatTokens(
-      entry.tokens
-    )} ${duration}`
+    summary: `[${entry.role}] ${statusLabel(entry)} ${rate ?? formatTokens(entry.tokens)} ${duration}`
   };
 }
 
@@ -690,8 +713,10 @@ var tui_default = define({
     const [error, setError] = createSignal(null);
     const [agentGroups, setAgentGroups] = createSignal(/* @__PURE__ */ new Map());
     const [tick, setTick] = createSignal(0);
+    const [throughput, setThroughput] = createSignal(null);
     const [notice, setNotice] = createSignal(null);
     const attempted = /* @__PURE__ */ new Set();
+    let bypassNext = false;
     const since = Date.now();
     let errorTimer = null;
     function fail(message) {
@@ -783,22 +808,51 @@ var tui_default = define({
       const psOut = await run("ps", PS_ARGS);
       await stopServers(parseServers(psOut).map((server) => server.pid));
     }
-    async function memoryGuard(model, draftPath) {
+    function toast(input) {
+      const api = ctx.ui?.toast;
+      try {
+        if (typeof api === "function") api(input);
+        else if (api && typeof api.show === "function") api.show(input);
+        else return false;
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    function armBypass() {
+      bypassNext = true;
+      toast({
+        variant: "warning",
+        title: config.title,
+        message: "\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u0441\u0442\u0430\u0440\u0442 \u0431\u0435\u0437 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u043F\u0430\u043C\u044F\u0442\u0438",
+        duration: MEMORY_NOTICE_MS
+      });
+    }
+    function ctxFor(servers, plist) {
+      const live = servers.find((server) => Number(server.ctx) > 0);
+      if (live) return Number(live.ctx);
+      const fromArgs = argOf(config.args, ["-c", "--ctx-size", "-ctx"]);
+      if (fromArgs) return Number(fromArgs);
+      return plist?.ctx ?? null;
+    }
+    async function memoryGuard(model, draftPath, ctx2) {
       if (!config.memory.enabled) return true;
+      if (bypassNext) {
+        bypassNext = false;
+        toast({
+          variant: "warning",
+          title: config.title,
+          message: "\u0421\u0442\u0430\u0440\u0442 \u0431\u0435\u0437 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u043F\u0430\u043C\u044F\u0442\u0438",
+          duration: MEMORY_NOTICE_MS
+        });
+        return true;
+      }
       const mem = await readMemory({ purgeable: config.memory.purgeable });
       if (!mem) return true;
       const available = mem.available + (config.memory.countSwap ? mem.swapFree : 0);
       let verdict;
       let message;
-      if (config.memory.mode === "size") {
-        const need = estimateNeed({
-          modelBytes: fileSize(model.path),
-          draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
-          headroomBytes: config.memory.headroomBytes
-        });
-        verdict = checkMemory({ need, available });
-        message = `\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u043D\u0443\u0436\u043D\u043E ${formatBytes(verdict.need)}, \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E ${formatBytes(verdict.available)}`;
-      } else {
+      if (config.memory.mode === "pressure") {
         const pressure = await readPressure();
         verdict = checkPressure({
           pressure,
@@ -806,21 +860,21 @@ var tui_default = define({
           minAvailable: config.memory.minAvailableBytes
         });
         message = verdict.reason === "pressure" ? `\u041C\u0430\u043B\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u0441\u0438\u0441\u0442\u0435\u043C\u0430 \u043F\u043E\u0434 \u0434\u0430\u0432\u043B\u0435\u043D\u0438\u0435\u043C, \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E ${formatBytes(available)}` : `\u041C\u0430\u043B\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E ${formatBytes(available)}, \u043C\u0438\u043D\u0438\u043C\u0443\u043C ${formatBytes(config.memory.minAvailableBytes)}`;
+      } else {
+        const need = estimateFootprint({
+          modelBytes: fileSize(model.path),
+          draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
+          ctx: ctx2 ?? 0,
+          headroomBytes: config.memory.headroomBytes,
+          kvPerToken: config.memory.kvPerTokenBytes
+        });
+        verdict = checkMemory({ need, available });
+        message = `\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u043F\u0430\u043C\u044F\u0442\u0438: \u043D\u0443\u0436\u043D\u043E ${formatBytes(verdict.need)}, \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E ${formatBytes(verdict.available)}`;
       }
       if (verdict.ok) return true;
       setNotice({ file: model.file, until: Date.now() + MEMORY_NOTICE_MS });
-      const toast = ctx.ui?.toast;
-      const payload = {
-        variant: "error",
-        title: config.title,
-        message,
-        duration: MEMORY_NOTICE_MS
-      };
-      try {
-        if (typeof toast === "function") toast(payload);
-        else if (toast && typeof toast.show === "function") toast.show(payload);
-        else fail(payload.message);
-      } catch {
+      if (!toast({ variant: "error", title: config.title, message, duration: MEMORY_NOTICE_MS })) {
+        fail(message);
       }
       return false;
     }
@@ -846,7 +900,7 @@ var tui_default = define({
       }
       const liveDraft = servers.find((server) => server.draftPath)?.draftPath ?? null;
       const draftPath = liveDraft || plist?.draftPath || null;
-      if (!await memoryGuard(model, draftPath)) return;
+      if (!await memoryGuard(model, draftPath, ctxFor(servers, plist))) return;
       if (servers.length > 0) await stopServers(servers.map((server) => server.pid));
       if (managed) {
         const result = await load(config);
@@ -897,11 +951,54 @@ var tui_default = define({
         (server) => server.draftPath && String(server.draftPath).split("/").pop() === file
       ) ?? null;
     }
+    let rateSamples = [];
+    let sampling = false;
+    async function sampleThroughput() {
+      if (sampling) return;
+      const runningAgents = [...agentGroups().values()].some(
+        (list) => list.some((entry) => entry.running)
+      );
+      const server = snapshot().servers.find((item) => item.health === "ready" && item.port);
+      if (!server || !runningAgents) {
+        rateSamples = [];
+        setThroughput(null);
+        return;
+      }
+      sampling = true;
+      try {
+        const url = `http://${server.host || config.host}:${server.port}/slots`;
+        const init = {};
+        if (typeof AbortSignal?.timeout === "function") init.signal = AbortSignal.timeout(1500);
+        const res = await fetch(url, init);
+        if (!res.ok) throw new Error(String(res.status));
+        const slots = await res.json();
+        const slot = Array.isArray(slots) ? slots.find((item) => item.is_processing) : null;
+        if (!slot) {
+          rateSamples = [];
+          setThroughput(0);
+          return;
+        }
+        const at = Date.now();
+        const task = slot.id_task ?? null;
+        const decoded = Number(slot.next_token?.n_decoded ?? 0);
+        rateSamples.push({ task, decoded, at });
+        rateSamples = rateSamples.filter((item) => item.task === task && at - item.at <= 2500);
+        const first = rateSamples[0];
+        const seconds = (at - first.at) / 1e3;
+        if (rateSamples.length < 2 || seconds < 0.5) return;
+        setThroughput(Math.max(0, (decoded - first.decoded) / seconds));
+      } catch {
+        rateSamples = [];
+        setThroughput(null);
+      } finally {
+        sampling = false;
+      }
+    }
     function agentRowsFor(server) {
       const now = Date.now();
       const groups = agentGroups();
       const list = groups.get(server.name) ?? groups.get(String(server.name).toLowerCase()) ?? [];
-      return list.map((entry) => formatAgentRow(entry, { now }));
+      return list.map((entry) => formatAgentRow(entry, { now, tps: throughput() }));
     }
     function formatRows(input) {
       const snap = snapshot();
@@ -1031,6 +1128,15 @@ var tui_default = define({
             run: () => unloadAll()
           },
           {
+            id: "local-models.start-anyway",
+            title: "Start local model without memory check",
+            description: "Skip the memory guard for the next model start",
+            group: "Session",
+            palette: true,
+            slash: { name: "start-anyway-local-model" },
+            run: () => armBypass()
+          },
+          {
             id: "local-models.toggle",
             title: "Toggle local server block",
             description: "Collapse or expand the Local server sidebar block",
@@ -1054,7 +1160,10 @@ var tui_default = define({
     }
     collect();
     const timer = setInterval(collect, config.refreshMs);
-    const ticker = setInterval(() => setTick((value) => value + 1), TICK_MS);
+    const ticker = setInterval(() => {
+      setTick((value) => value + 1);
+      void sampleThroughput();
+    }, TICK_MS);
     return () => {
       clearInterval(timer);
       clearInterval(ticker);

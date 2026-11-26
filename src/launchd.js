@@ -16,7 +16,12 @@ export function plistInfo(plistPath) {
       "--model-draft",
       "--draft-model",
     ]);
-    return { modelPath, draftPath: draftPath || null };
+    const ctxRaw = argOf(args, ["-c", "--ctx-size", "-ctx"]);
+    return {
+      modelPath,
+      draftPath: draftPath || null,
+      ctx: ctxRaw ? Number(ctxRaw) : null,
+    };
   } catch {
     return null;
   }

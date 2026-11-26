@@ -27,13 +27,14 @@ export const DEFAULTS = {
   title: "Local server",
   logLines: 40,
   // Перед запуском проверяем, выдержит ли система ещё одну модель.
-  // "pressure" — отказ только при давлении памяти или нехватке минимума;
-  // "size" — строгое сравнение с размером файлов модели и draft.
+  // "footprint" — файл модели + draft + KV по ctx + запас против свободной
+  // памяти; "pressure" — только давление памяти и нижний порог.
   memory: {
     enabled: true,
-    mode: "pressure",
+    mode: "footprint",
     minAvailableGb: 2,
     headroomGb: 1,
+    kvPerTokenKb: 64,
     purgeable: true,
     countSwap: false,
   },
@@ -69,11 +70,14 @@ export function loadConfig(options = {}) {
     logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
     memory: {
       enabled: memory.enabled !== false,
-      mode: memory.mode === "size" ? "size" : "pressure",
+      // Прежний "size" — это footprint без KV; отдельного режима не держим.
+      mode: memory.mode === "pressure" ? "pressure" : "footprint",
       minAvailableBytes:
         Math.max(0, Number(pick(memory.minAvailableGb, DEFAULTS.memory.minAvailableGb)) || 0) * GIB,
       headroomBytes:
         Math.max(0, Number(pick(memory.headroomGb, DEFAULTS.memory.headroomGb)) || 0) * GIB,
+      kvPerTokenBytes:
+        Math.max(0, Number(pick(memory.kvPerTokenKb, DEFAULTS.memory.kvPerTokenKb)) || 0) * 1024,
       purgeable: memory.purgeable !== false,
       countSwap: memory.countSwap === true,
     },

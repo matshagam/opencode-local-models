@@ -24,8 +24,12 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
 
 Under a running model the block shows one row for the session working on it
 now, or the most recent one: `[role]`, status, tokens and duration, with `[view]` at the
-right edge to open that session. While a task runs, the model's own dot blinks
-every 400 ms. The text uses the same muted color as the rest of the details.
+right edge to open that session. While a step is running the token counter is
+replaced by live generation speed (`[fixer] think 42/s 01:18`), read from
+`/slots` (`n_decoded` delta over a ~2 s window); once the step finishes it goes
+back to tokens (`5k`). Speed is only requested while an agent is running on a
+ready local server. While a task runs, the model's own dot blinks every 400 ms.
+The text uses the same muted color as the rest of the details.
 
 Status is the tool name while a tool call runs (`shell`, `read`, …), `think`
 while the model streams, `done` when the last answer finished, `idle`
@@ -87,9 +91,10 @@ All options are optional; defaults target a macOS setup with llama.cpp in
         "title": "Local server",
         "memory": {
           "enabled": true,
-          "mode": "pressure",
+          "mode": "footprint",
           "minAvailableGb": 2,
           "headroomGb": 1,
+          "kvPerTokenKb": 64,
           "purgeable": true,
           "countSwap": false
         },
@@ -115,9 +120,10 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 | `sidebarWidth` | `40` | Sidebar width in columns (name truncation) |
 | `title` | `Local server` | Block title |
 | `memory.enabled` | `true` | Check free memory before starting a model |
-| `memory.mode` | `pressure` | `pressure`: refuse under memory pressure or below the floor; `size`: compare with the model and draft files |
+| `memory.mode` | `footprint` | `footprint`: model + draft + KV + headroom must fit; `pressure`: refuse only under memory pressure or below the floor |
 | `memory.minAvailableGb` | `2` | Minimum free memory for `pressure` mode |
-| `memory.headroomGb` | `1` | Extra space required on top of the model and draft files (`size` mode) |
+| `memory.headroomGb` | `1` | Extra space required on top of the model, draft and KV (`footprint` mode) |
+| `memory.kvPerTokenKb` | `64` | Conservative KV-cache estimate per token (30B q8_0 is ~51 KB) |
 | `memory.purgeable` | `true` | Count `Pages purgeable` as available |
 | `memory.countSwap` | `false` | Add free swap to the available memory |
 | `launchd.label` | `local.llm.llama-server` | launchd agent label |
@@ -130,23 +136,29 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 | `/unload-models` | Stop every running `llama-server` |
 | `/toggle-local-server` | Collapse or expand the block |
 | `/local-models-log` | Show the tail of the server log |
+| `/start-anyway-local-model` | Skip the memory guard for the next start |
 
 ## How start/stop works
 
 - Before a start, memory is checked. Free memory is `vm_stat` free + inactive
   + speculative (plus purgeable when enabled) multiplied by the page size; swap
   is added only with `countSwap`.
-  - `pressure` (default): refuse when
-    `kern.memorystatus_vm_pressure_level >= 2` or free memory is below
-    `minAvailableGb`. This is the honest signal on macOS: weights are mmap'ed
-    and the system compresses and swaps, so a 13.6G model runs fine with 11G
-    free even though the file never fully fits.
-  - `size`: refuse when free memory is less than
-    `model.gguf + draft.gguf + headroom`.
+  - `footprint` (default): refuse when free memory is less than
+    `model.gguf + draft.gguf + 64 KB × ctx + headroom`. Weights are mapped
+    whole and end up wired in GPU/unified memory, so the file size is the
+    honest estimate; `wired` on an 18G Mac reaches ~13.7G with a 30B model.
+    The KV term is a conservative constant, not a GGUF parse (exact for this
+    30B at ctx 12288 is 0.60G vs 0.75G estimated).
+  - `pressure`: refuse when `kern.memorystatus_vm_pressure_level >= 2` or free
+    memory is below `minAvailableGb`. Coarse: pressure is 1 right up to the
+    moment a large batch runs out of contiguous GPU memory.
+  - The legacy `size` value maps to `footprint`.
 - On a refusal the model does not start, already running servers are left
   alone, the marker left of the name blinks red for 5 s and a toast shows the
-  numbers (`Мало памяти: свободно 1.8G, минимум 2.0G`). Unloading is never
-  blocked, and a failed `vm_stat`/`sysctl` read lets the start proceed.
+  numbers (`Недостаточно памяти: нужно 15.9G, доступно 11.0G`, or
+  `Мало памяти: свободно 1.8G, минимум 2.0G` in `pressure` mode). Unloading is
+  never blocked, `/start-anyway-local-model` skips the guard once, and a failed
+  `vm_stat`/`sysctl` read lets the start proceed.
 - The plist is `launchd.plist` when it exists, otherwise `<modelsDir>/../<label>.plist`.
   A plist kept next to the models therefore still supplies the draft model and
   the extra args.

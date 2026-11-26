@@ -51,6 +51,23 @@ export function estimateNeed({ modelBytes = 0, draftBytes = 0, headroomBytes = 0
   return Math.max(0, modelBytes) + Math.max(0, draftBytes) + Math.max(0, headroomBytes);
 }
 
+// KV-кэш: консервативные 64 KB на токен. Точное значение зависит от
+// архитектуры (block_count, head_count_kv, key_length) и квантования,
+// но запас в эту сторону безопаснее: 30B при -c 12288 даёт 0.60G против 0.75G.
+export const KV_BYTES_PER_TOKEN = 64 * 1024;
+
+export function estimateKvBytes(ctx, perToken = KV_BYTES_PER_TOKEN) {
+  const tokens = Number(ctx);
+  const rate = Number(perToken);
+  if (!Number.isFinite(tokens) || tokens <= 0) return 0;
+  if (!Number.isFinite(rate) || rate <= 0) return 0;
+  return Math.round(tokens * rate);
+}
+
+export function estimateFootprint({ modelBytes = 0, draftBytes = 0, ctx = 0, headroomBytes = 0, kvPerToken }) {
+  return estimateNeed({ modelBytes, draftBytes, headroomBytes }) + estimateKvBytes(ctx, kvPerToken);
+}
+
 // Снимок памяти или null, если прочитать не удалось (тогда запуск не блокируем).
 export async function readMemory({ purgeable = true } = {}) {
   const [vmStat, pageSizeRaw, swapRaw] = await Promise.all([

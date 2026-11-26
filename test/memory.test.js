@@ -4,6 +4,8 @@ import {
   availableBytes,
   checkMemory,
   checkPressure,
+  estimateFootprint,
+  estimateKvBytes,
   estimateNeed,
   formatBytes,
   parseSwapFree,
@@ -95,4 +97,28 @@ test("checkPressure refuses under pressure or below the floor", () => {
   // Давление не прочиталось — решает только минимум свободной памяти.
   const unknown = checkPressure({ pressure: null, available: 11 * 1024 ** 3, minAvailable: 2 * 1024 ** 3 });
   assert.equal(unknown.ok, true);
+});
+
+test("estimateKvBytes uses 64 KB per token by default", () => {
+  assert.equal(estimateKvBytes(12288), 12288 * 64 * 1024);
+  assert.equal(estimateKvBytes(0), 0);
+  assert.equal(estimateKvBytes(null), 0);
+  assert.equal(estimateKvBytes(1024, 2048), 1024 * 2048);
+});
+
+test("estimateFootprint adds model, draft, KV and headroom", () => {
+  const footprint = estimateFootprint({
+    modelBytes: 14583005504,
+    draftBytes: 639447744,
+    ctx: 12288,
+    headroomBytes: 1024 ** 3,
+  });
+  assert.equal(footprint, 14583005504 + 639447744 + 12288 * 64 * 1024 + 1024 ** 3);
+  // 30B на этой машине не помещается в ~11G свободных.
+  assert.equal(checkMemory({ need: footprint, available: 11 * 1024 ** 3 }).ok, false);
+  // Нет ctx — KV не добавляется, решение только по файлам.
+  assert.equal(
+    estimateFootprint({ modelBytes: 100, headroomBytes: 1, ctx: null }),
+    101
+  );
 });
