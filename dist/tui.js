@@ -448,8 +448,8 @@ function formatTokens(value) {
 }
 function formatRate(tps) {
   if (tps === null || tps === void 0 || !Number.isFinite(tps) || tps < 0) return null;
-  if (tps >= 1e3) return `${(tps / 1e3).toFixed(1)}kt/s`;
-  return `${Math.round(tps)}t/s`;
+  if (tps >= 1e3) return `${(tps / 1e3).toFixed(1)}k t/s`;
+  return `${Math.round(tps)} t/s`;
 }
 function formatDuration(ms) {
   if (ms === null || ms === void 0 || !Number.isFinite(ms) || ms < 0) return "-";
