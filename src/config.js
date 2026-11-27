@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expandHome } from "./util.js";
 
@@ -8,13 +8,15 @@ const GIB = 1024 ** 3;
 
 export const DEFAULTS = {
   modelsDir: join(HOME, "llm", "models"),
-  bin: join(HOME, "llm", "bin", "llama-2.73.0", "llama-server"),
+  // null — искать llama-server самому: ~/llm/bin/<версия>, PATH, Homebrew.
+  bin: null,
   host: "127.0.0.1",
   port: 1234,
   // -c 12288: на 16384 draft вытесняет основную модель (OOM на генерации)
   args: [
     "-c", "12288",
-    "-ngl", "38",
+    // 99 = все слои на GPU: верно для любой карты, llama.cpp обрежет по модели.
+    "-ngl", "99",
     "-fa", "on",
     "-np", "1",
     "-ctk", "q8_0",
@@ -48,6 +50,51 @@ function pick(value, fallback) {
   return value === undefined || value === null ? fallback : value;
 }
 
+// Версии каталогов вида "llama-2.73.0": сравниваем по числам, а не по строке,
+// иначе "2.9" окажется новее "2.73".
+function newestFirst(a, b) {
+  const left = String(a).match(/\d+/g)?.map(Number) ?? [];
+  const right = String(b).match(/\d+/g)?.map(Number) ?? [];
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const diff = (right[i] ?? -1) - (left[i] ?? -1);
+    if (diff !== 0) return diff;
+  }
+  return String(b).localeCompare(String(a));
+}
+
+// Порядок поиска: ~/llm/bin/<версия> (свежая первой), затем PATH, затем
+// Homebrew. Явный options.bin всегда главнее.
+export function findServerBin({
+  home = HOME,
+  pathEnv = process.env.PATH ?? "",
+  exists = existsSync,
+  readdir = readdirSync,
+} = {}) {
+  const binRoot = join(home, "llm", "bin");
+  let versions = [];
+  try {
+    versions = readdir(binRoot).sort(newestFirst);
+  } catch {
+    versions = [];
+  }
+  for (const version of versions) {
+    const candidate = join(binRoot, version, "llama-server");
+    if (exists(candidate)) return candidate;
+  }
+  for (const dir of pathEnv.split(":")) {
+    if (!dir) continue;
+    const candidate = join(dir, "llama-server");
+    if (exists(candidate)) return candidate;
+  }
+  for (const candidate of [
+    "/opt/homebrew/bin/llama-server",
+    "/usr/local/bin/llama-server",
+  ]) {
+    if (exists(candidate)) return candidate;
+  }
+  return null;
+}
+
 export function loadConfig(options = {}) {
   const launchd = { ...DEFAULTS.launchd, ...(options.launchd ?? {}) };
   const memory = { ...DEFAULTS.memory, ...(options.memory ?? {}) };
@@ -59,7 +106,7 @@ export function loadConfig(options = {}) {
   ];
   const config = {
     modelsDir,
-    bin: expandHome(pick(options.bin, DEFAULTS.bin), HOME),
+    bin: options.bin ? expandHome(String(options.bin), HOME) : findServerBin(),
     host: String(pick(options.host, DEFAULTS.host)),
     port: Number(pick(options.port, DEFAULTS.port)) || DEFAULTS.port,
     args: Array.isArray(options.args) ? options.args.map(String) : DEFAULTS.args,

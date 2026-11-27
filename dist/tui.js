@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 
 // src/config.js
 import { homedir } from "node:os";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 // src/util.js
@@ -57,15 +57,17 @@ var HOME = homedir() || process.env.HOME || "";
 var GIB = 1024 ** 3;
 var DEFAULTS = {
   modelsDir: join(HOME, "llm", "models"),
-  bin: join(HOME, "llm", "bin", "llama-2.73.0", "llama-server"),
+  // null — искать llama-server самому: ~/llm/bin/<версия>, PATH, Homebrew.
+  bin: null,
   host: "127.0.0.1",
   port: 1234,
   // -c 12288: на 16384 draft вытесняет основную модель (OOM на генерации)
   args: [
     "-c",
     "12288",
+    // 99 = все слои на GPU: верно для любой карты, llama.cpp обрежет по модели.
     "-ngl",
-    "38",
+    "99",
     "-fa",
     "on",
     "-np",
@@ -101,6 +103,45 @@ var DEFAULTS = {
 function pick(value, fallback) {
   return value === void 0 || value === null ? fallback : value;
 }
+function newestFirst(a, b) {
+  const left = String(a).match(/\d+/g)?.map(Number) ?? [];
+  const right = String(b).match(/\d+/g)?.map(Number) ?? [];
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const diff = (right[i] ?? -1) - (left[i] ?? -1);
+    if (diff !== 0) return diff;
+  }
+  return String(b).localeCompare(String(a));
+}
+function findServerBin({
+  home = HOME,
+  pathEnv = process.env.PATH ?? "",
+  exists = existsSync,
+  readdir = readdirSync
+} = {}) {
+  const binRoot = join(home, "llm", "bin");
+  let versions = [];
+  try {
+    versions = readdir(binRoot).sort(newestFirst);
+  } catch {
+    versions = [];
+  }
+  for (const version of versions) {
+    const candidate = join(binRoot, version, "llama-server");
+    if (exists(candidate)) return candidate;
+  }
+  for (const dir of pathEnv.split(":")) {
+    if (!dir) continue;
+    const candidate = join(dir, "llama-server");
+    if (exists(candidate)) return candidate;
+  }
+  for (const candidate of [
+    "/opt/homebrew/bin/llama-server",
+    "/usr/local/bin/llama-server"
+  ]) {
+    if (exists(candidate)) return candidate;
+  }
+  return null;
+}
 function loadConfig(options = {}) {
   const launchd = { ...DEFAULTS.launchd, ...options.launchd ?? {} };
   const memory = { ...DEFAULTS.memory, ...options.memory ?? {} };
@@ -111,7 +152,7 @@ function loadConfig(options = {}) {
   ];
   const config = {
     modelsDir,
-    bin: expandHome(pick(options.bin, DEFAULTS.bin), HOME),
+    bin: options.bin ? expandHome(String(options.bin), HOME) : findServerBin(),
     host: String(pick(options.host, DEFAULTS.host)),
     port: Number(pick(options.port, DEFAULTS.port)) || DEFAULTS.port,
     args: Array.isArray(options.args) ? options.args.map(String) : DEFAULTS.args,
@@ -140,11 +181,11 @@ function loadConfig(options = {}) {
 }
 
 // src/models.js
-import { readdirSync } from "node:fs";
+import { readdirSync as readdirSync2 } from "node:fs";
 import { join as join2 } from "node:path";
 function listModels(modelsDir) {
   try {
-    return readdirSync(modelsDir).filter((file) => /\.gguf$/i.test(file)).sort().map((file) => ({
+    return readdirSync2(modelsDir).filter((file) => /\.gguf$/i.test(file)).sort().map((file) => ({
       file,
       path: join2(modelsDir, file),
       name: file.replace(/\.gguf$/i, "").replace(/[-_]Q\d.*$/i, "").toLowerCase()
@@ -914,8 +955,10 @@ var tui_default = define({
         if (await agentLoaded(config.launchd.label)) {
           await unload(config);
         }
-        if (!existsSync2(config.bin)) {
-          fail(`llama-server not found: ${config.bin}`);
+        if (!config.bin || !existsSync2(config.bin)) {
+          fail(
+            config.bin ? `llama-server not found: ${config.bin}` : "llama-server not found: set bin or add it to PATH"
+          );
           return;
         }
         if (!existsSync2(model.path)) {

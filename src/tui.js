@@ -282,8 +282,12 @@ export default define({
         if (await launchd.agentLoaded(config.launchd.label)) {
           await launchd.unload(config);
         }
-        if (!existsSync(config.bin)) {
-          fail(`llama-server not found: ${config.bin}`);
+        if (!config.bin || !existsSync(config.bin)) {
+          fail(
+            config.bin
+              ? `llama-server not found: ${config.bin}`
+              : "llama-server not found: set bin or add it to PATH"
+          );
           return;
         }
         if (!existsSync(model.path)) {

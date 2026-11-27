@@ -1,6 +1,8 @@
-import { loadConfig } from "../src/config.js";
+import { findServerBin, loadConfig } from "../src/config.js";
 import { strict as assert } from "node:assert/strict";
 import { test } from "node:test";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 test("loadConfig default", () => {
   const config = loadConfig({});
@@ -56,4 +58,62 @@ test("loadConfig memory with minAvailableGb and headroomGb", () => {
 test("loadConfig nameMax and sidebarWidth relation", () => {
   const config = loadConfig({});
   assert.strictEqual(config.nameMax, config.sidebarWidth - 4);
+});
+test("findServerBin picks the newest version under ~/llm/bin", () => {
+  const found = findServerBin({
+    home: "/Users/me",
+    pathEnv: "/usr/bin",
+    readdir: () => ["llama-2.9", "llama-2.10", "llama-2.73.0"],
+    exists: (path) => path.endsWith("/llama-server"),
+  });
+  // 2.73 > 2.10 > 2.9 по числам; строковая сортировка дала бы 2.9
+  assert.equal(found, "/Users/me/llm/bin/llama-2.73.0/llama-server");
+});
+
+test("findServerBin falls back to PATH", () => {
+  const found = findServerBin({
+    home: "/Users/me",
+    pathEnv: "/usr/bin:/usr/local/bin",
+    readdir: () => {
+      throw new Error("ENOENT");
+    },
+    exists: (path) => path === "/usr/local/bin/llama-server",
+  });
+  assert.equal(found, "/usr/local/bin/llama-server");
+});
+
+test("findServerBin falls back to Homebrew", () => {
+  const found = findServerBin({
+    home: "/Users/me",
+    pathEnv: "",
+    readdir: () => [],
+    exists: (path) => path === "/opt/homebrew/bin/llama-server",
+  });
+  assert.equal(found, "/opt/homebrew/bin/llama-server");
+});
+
+test("findServerBin returns null when nothing is found", () => {
+  const found = findServerBin({
+    home: "/Users/me",
+    pathEnv: "",
+    readdir: () => [],
+    exists: () => false,
+  });
+  assert.equal(found, null);
+});
+
+test("loadConfig keeps an explicit bin", () => {
+  const config = loadConfig({ bin: "~/custom/llama-server" });
+  assert.equal(config.bin, join(homedir(), "custom", "llama-server"));
+});
+
+test("loadConfig auto-detects bin when it is not set", () => {
+  const config = loadConfig({});
+  assert.ok(config.bin === null || config.bin.endsWith("/llama-server"));
+});
+
+test("loadConfig default args offload every layer", () => {
+  const config = loadConfig({});
+  const index = config.args.indexOf("-ngl");
+  assert.equal(config.args[index + 1], "99");
 });
