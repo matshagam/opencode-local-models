@@ -21,9 +21,9 @@ function entry(overrides = {}) {
 }
 
 test("formatRate prints per-second values", () => {
-  assert.equal(formatRate(42.4), "42/s");
-  assert.equal(formatRate(0), "0/s");
-  assert.equal(formatRate(1250), "1.3k/s");
+  assert.equal(formatRate(42.4), "42t/s");
+  assert.equal(formatRate(0), "0t/s");
+  assert.equal(formatRate(1250), "1.3kt/s");
   assert.equal(formatRate(null), null);
   assert.equal(formatRate(Number.NaN), null);
   assert.equal(formatRate(-3), null);
@@ -31,7 +31,7 @@ test("formatRate prints per-second values", () => {
 
 test("running row shows live speed instead of tokens", () => {
   const row = formatAgentRow(entry({ tokens: 5200 }), { now: NOW, tps: 42.4 });
-  assert.equal(row.summary, "[fixer] think 42/s 01:18");
+  assert.equal(row.summary, "[fixer] think 42t/s 01:18");
 });
 
 test("running row falls back to tokens when speed is unknown", () => {
