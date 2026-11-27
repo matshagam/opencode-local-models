@@ -747,6 +747,7 @@ function logElement({ theme, title, lines }) {
 var ERROR_TTL_MS = 1e4;
 var TICK_MS = 400;
 var MEMORY_NOTICE_MS = 5e3;
+var CONFIRM_ECHO_MS = 400;
 var tui_default = define({
   id: "local-models",
   setup(ctx) {
@@ -879,14 +880,23 @@ var tui_default = define({
       const dialog = ctx.ui?.dialog;
       if (!dialog || typeof dialog.confirm !== "function") return null;
       if (confirming) return null;
-      confirming = true;
-      try {
-        const answer = await dialog.confirm({
+      const open = () => {
+        const started = Date.now();
+        return dialog.confirm({
           title: config.title,
           message,
           label: { confirm: "Yes", cancel: "No" }
-        });
-        return answer === true;
+        }).then((answer) => ({ answer, elapsed: Date.now() - started }));
+      };
+      confirming = true;
+      try {
+        const first = await open();
+        if (first.answer === void 0 && first.elapsed < CONFIRM_ECHO_MS) {
+          const second = await open();
+          if (second.answer === void 0) return null;
+          return second.answer === true;
+        }
+        return first.answer === true;
       } catch {
         return null;
       } finally {

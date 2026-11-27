@@ -30,6 +30,9 @@ import { blockElement, fallbackElement, logElement } from "./ui.js";
 const ERROR_TTL_MS = 10_000;
 const TICK_MS = 400;
 const MEMORY_NOTICE_MS = 5_000;
+// Диалог, закрытый без выбора в первые доли секунды, — эхо того же клика
+// (mouseup/backdrop), а не ответ: показываем его повторно.
+const CONFIRM_ECHO_MS = 400;
 
 export default define({
   id: "local-models",
@@ -185,14 +188,25 @@ export default define({
       const dialog = ctx.ui?.dialog;
       if (!dialog || typeof dialog.confirm !== "function") return null;
       if (confirming) return null;
+      const open = () => {
+        const started = Date.now();
+        return dialog
+          .confirm({
+            title: config.title,
+            message,
+            label: { confirm: "Yes", cancel: "No" },
+          })
+          .then((answer) => ({ answer, elapsed: Date.now() - started }));
+      };
       confirming = true;
       try {
-        const answer = await dialog.confirm({
-          title: config.title,
-          message,
-          label: { confirm: "Yes", cancel: "No" },
-        });
-        return answer === true;
+        const first = await open();
+        if (first.answer === undefined && first.elapsed < CONFIRM_ECHO_MS) {
+          const second = await open();
+          if (second.answer === undefined) return null;
+          return second.answer === true;
+        }
+        return first.answer === true;
       } catch {
         return null;
       } finally {

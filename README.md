@@ -158,8 +158,10 @@ explicitly to override the search.
   15.9G, 11.0G free`, or `Low memory: 1.8G free, 2.0G required` in `pressure`
   mode) and asks `Start anyway?` with **Yes / No**. Yes starts the model
   without the check; No leaves it stopped and blinks the marker left of the
-  name red for 5 s. If the dialog API is unavailable, the same text appears as
-  an error toast instead. Unloading is never blocked,
+  name red for 5 s. A dialog dismissed by the same click that opened it (within
+  400 ms, before any choice) is shown again, so the first dismissal is not
+  mistaken for an answer. If the dialog API is unavailable, the same text
+  appears as an error toast instead. Unloading is never blocked,
   `/start-anyway-local-model` skips the guard once, and a failed
   `vm_stat`/`sysctl` read lets the start proceed.
 - The plist is `launchd.plist` when it exists, otherwise `<modelsDir>/../<label>.plist`.
