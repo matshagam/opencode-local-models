@@ -1,17 +1,18 @@
 import { connect } from "node:net";
-import { baseName, argOf, fmtCtx } from "./util.js";
+import { baseName, argOf, fmtCtx } from "./util.ts";
+import type { ServerInfo } from "./types.ts";
 
 const GIB = 1024 ** 3;
 
 // Только macOS: флаги ps и launchctl завязаны на Darwin.
 export const PS_ARGS = ["-axo", "pid=,rss=,command="];
 
-export function parseServers(psOut) {
-  const servers = [];
+export function parseServers(psOut: string): ServerInfo[] {
+  const servers: ServerInfo[] = [];
   for (const line of String(psOut).split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (!match) continue;
-    const cmd = match[3];
+    const cmd = match[3] ?? "";
     if (!/(^|\s|\/)llama-server(\s|$)/.test(cmd)) continue;
 
     const tokens = cmd.split(/\s+/);
@@ -42,7 +43,10 @@ export function parseServers(psOut) {
   return servers;
 }
 
-export async function probeHealth(server, timeoutMs = 900) {
+export async function probeHealth(
+  server: ServerInfo,
+  timeoutMs = 900
+): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -61,10 +65,14 @@ export async function probeHealth(server, timeoutMs = 900) {
 }
 
 // Порт слушается кем-то, но llama-server в списке процессов нет.
-export function probePort(host, port, timeoutMs = 600) {
+export function probePort(
+  host: string,
+  port: number,
+  timeoutMs = 600
+): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect({ host, port });
-    const done = (value) => {
+    const done = (value: boolean) => {
       socket.destroy();
       resolve(value);
     };
@@ -77,17 +85,25 @@ export function probePort(host, port, timeoutMs = 600) {
 
 // llama.cpp отдаёт next_token массивом (обычно из одного элемента);
 // поддерживаем и объект, если формат поменяется.
-export function slotDecoded(slot) {
-  const nextToken = slot?.next_token;
-  const entry = Array.isArray(nextToken) ? nextToken[0] : nextToken;
+export function slotDecoded(slot: unknown): number {
+  const block = slot as { next_token?: unknown } | null | undefined;
+  const nextToken = block?.next_token;
+  const entry = (
+    Array.isArray(nextToken) ? nextToken[0] : nextToken
+  ) as { n_decoded?: unknown } | undefined;
   return Number(entry?.n_decoded ?? 0);
 }
 
-export function serverForModel(model, servers) {
+export function serverForModel(
+  model: { path: string },
+  servers: ServerInfo[]
+): ServerInfo | null {
   return servers.find((server) => server.model === baseName(model.path)) || null;
 }
 
-export function serverDetail(server) {
+export function serverDetail(
+  server: Pick<ServerInfo, "rssGiB" | "ctx" | "port" | "health">
+): string {
   const rss =
     server.rssGiB >= 1
       ? `${server.rssGiB.toFixed(1)}G`

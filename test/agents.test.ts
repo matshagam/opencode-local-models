@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatAgentRow, formatRate } from "../src/agents.js";
+import { formatAgentRow, formatRate } from "../src/agents.ts";
+import type { AgentEntry } from "../src/types.ts";
 
 const NOW = 1_800_000_000_000;
 
-function entry(overrides = {}) {
+function entry(overrides: Partial<AgentEntry> = {}): AgentEntry {
   return {
     key: "ses_test",
     modelName: "qwen3-coder-30b-a3b-instruct",

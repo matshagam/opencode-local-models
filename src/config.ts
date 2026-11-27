@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expandHome } from "./util.js";
+import { expandHome } from "./util.ts";
+import type { PluginConfig, PluginOptions } from "./types.ts";
 
 const HOME = homedir() || process.env.HOME || "";
 const GIB = 1024 ** 3;
@@ -46,13 +47,13 @@ export const DEFAULTS = {
   },
 };
 
-function pick(value, fallback) {
+function pick<T>(value: T | undefined | null, fallback: T): T {
   return value === undefined || value === null ? fallback : value;
 }
 
 // Версии каталогов вида "llama-2.73.0": сравниваем по числам, а не по строке,
 // иначе "2.9" окажется новее "2.73".
-function newestFirst(a, b) {
+function newestFirst(a: string, b: string): number {
   const left = String(a).match(/\d+/g)?.map(Number) ?? [];
   const right = String(b).match(/\d+/g)?.map(Number) ?? [];
   for (let i = 0; i < Math.max(left.length, right.length); i++) {
@@ -69,9 +70,14 @@ export function findServerBin({
   pathEnv = process.env.PATH ?? "",
   exists = existsSync,
   readdir = readdirSync,
-} = {}) {
+}: {
+  home?: string;
+  pathEnv?: string;
+  exists?: (path: string) => boolean;
+  readdir?: (path: string) => string[];
+} = {}): string | null {
   const binRoot = join(home, "llm", "bin");
-  let versions = [];
+  let versions: string[] = [];
   try {
     versions = readdir(binRoot).sort(newestFirst);
   } catch {
@@ -95,7 +101,7 @@ export function findServerBin({
   return null;
 }
 
-export function loadConfig(options = {}) {
+export function loadConfig(options: PluginOptions = {}): PluginConfig {
   const launchd = { ...DEFAULTS.launchd, ...(options.launchd ?? {}) };
   const memory = { ...DEFAULTS.memory, ...(options.memory ?? {}) };
   const modelsDir = expandHome(pick(options.modelsDir, DEFAULTS.modelsDir), HOME);
@@ -104,37 +110,48 @@ export function loadConfig(options = {}) {
     expandHome(String(launchd.plist), HOME),
     join(dirname(modelsDir), `${launchd.label}.plist`),
   ];
-  const config = {
+  const sidebarWidth = Math.max(
+    20,
+    Number(pick(options.sidebarWidth, DEFAULTS.sidebarWidth)) || DEFAULTS.sidebarWidth
+  );
+  return {
     modelsDir,
     bin: options.bin ? expandHome(String(options.bin), HOME) : findServerBin(),
     host: String(pick(options.host, DEFAULTS.host)),
     port: Number(pick(options.port, DEFAULTS.port)) || DEFAULTS.port,
     args: Array.isArray(options.args) ? options.args.map(String) : DEFAULTS.args,
     logFile: expandHome(pick(options.logFile, DEFAULTS.logFile), HOME),
-    refreshMs: Math.max(1000, Number(pick(options.refreshMs, DEFAULTS.refreshMs)) || DEFAULTS.refreshMs),
-    sidebarWidth: Math.max(20, Number(pick(options.sidebarWidth, DEFAULTS.sidebarWidth)) || DEFAULTS.sidebarWidth),
+    refreshMs: Math.max(
+      1000,
+      Number(pick(options.refreshMs, DEFAULTS.refreshMs)) || DEFAULTS.refreshMs
+    ),
+    sidebarWidth,
     title: String(pick(options.title, DEFAULTS.title)),
-    logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
+    logLines: Math.max(
+      5,
+      Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines
+    ),
     memory: {
       enabled: memory.enabled !== false,
       // Прежний "size" — это footprint без KV; отдельного режима не держим.
       mode: memory.mode === "pressure" ? "pressure" : "footprint",
       minAvailableBytes:
-        Math.max(0, Number(pick(memory.minAvailableGb, DEFAULTS.memory.minAvailableGb)) || 0) * GIB,
+        Math.max(0, Number(pick(memory.minAvailableGb, DEFAULTS.memory.minAvailableGb)) || 0) *
+        GIB,
       headroomBytes:
         Math.max(0, Number(pick(memory.headroomGb, DEFAULTS.memory.headroomGb)) || 0) * GIB,
       kvPerTokenBytes:
-        Math.max(0, Number(pick(memory.kvPerTokenKb, DEFAULTS.memory.kvPerTokenKb)) || 0) * 1024,
+        Math.max(0, Number(pick(memory.kvPerTokenKb, DEFAULTS.memory.kvPerTokenKb)) || 0) *
+        1024,
       purgeable: memory.purgeable !== false,
       countSwap: memory.countSwap === true,
     },
     launchd: {
       label: String(launchd.label),
-      plist: plistCandidates.find((path) => existsSync(path)) ?? plistCandidates[0],
+      plist: plistCandidates.find((path) => existsSync(path)) ?? plistCandidates[0] ?? "",
     },
+    // Имя модели не должно вылезать за пределы блока: 2 колонки отступа плюс
+    // маркер и промежуток после него.
+    nameMax: sidebarWidth - 4,
   };
-  // Имя модели не должно вылезать за пределы блока: 2 колонки отступа плюс
-  // маркер и промежуток после него.
-  config.nameMax = config.sidebarWidth - 4;
-  return config;
 }

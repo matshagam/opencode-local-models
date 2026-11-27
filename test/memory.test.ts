@@ -10,7 +10,7 @@ import {
   formatBytes,
   parseSwapFree,
   parseVmStat,
-} from "../src/memory.js";
+} from "../src/memory.ts";
 
 const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
 Pages free:                                    13204.

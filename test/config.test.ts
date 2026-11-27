@@ -1,4 +1,4 @@
-import { findServerBin, loadConfig } from "../src/config.js";
+import { findServerBin, loadConfig } from "../src/config.ts";
 import { strict as assert } from "node:assert/strict";
 import { test } from "node:test";
 import { homedir } from "node:os";

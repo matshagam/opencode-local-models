@@ -5,7 +5,7 @@ import {
   serverDetail,
   serverForModel,
   slotDecoded,
-} from "../src/servers.js";
+} from "../src/servers.ts";
 
 // Фикстура повторяет вывод `ps -axo pid=,rss=,command=`: rss в килобайтах.
 const PS_OUT = `  2990 11185456 /Users/me/llm/bin/llama-server -m /Users/me/llm/models/Qwen3-Coder-30B-A3B-Instruct-Q3_K_L.gguf --alias qwen3-coder-30b-a3b-instruct -c 12288 --spec-draft-model /Users/me/llm/models/Qwen3-0.6B-Q8_0.gguf --host 127.0.0.1 --port 1234
@@ -15,10 +15,11 @@ const PS_OUT = `  2990 11185456 /Users/me/llm/bin/llama-server -m /Users/me/llm/
   3333     1024 /opt/homebrew/bin/llama-server2 -m /models/Not-A-Server.gguf
   4444     2048 /opt/homebrew/bin/llama-server -m /models/Mistral-7B.gguf --ctx-size=4096 --port=1235`;
 
-const FULL_LINE = PS_OUT.split("\n")[0];
+const FULL_LINE = PS_OUT.split("\n")[0] ?? "";
 
 test("parseServers reads a fully specified server", () => {
   const [server] = parseServers(FULL_LINE);
+  assert.ok(server);
   assert.equal(server.pid, 2990);
   // 11185456 KiB = 10.666 GiB
   assert.ok(Math.abs(server.rssGiB - 10.666) < 0.01, `rss ${server.rssGiB}`);
@@ -43,6 +44,7 @@ test("parseServers falls back to defaults", () => {
   const [server] = parseServers(
     "  1234     2048 /opt/homebrew/bin/llama-server -m /models/Llama-3.2-3B-Instruct.gguf"
   );
+  assert.ok(server);
   assert.equal(server.port, 8080);
   assert.equal(server.host, "127.0.0.1");
   assert.equal(server.ctx, null);
@@ -53,7 +55,8 @@ test("parseServers falls back to defaults", () => {
 });
 
 test("parseServers understands the --flag=value form", () => {
-  const [server] = parseServers(PS_OUT.split("\n")[5]);
+  const [server] = parseServers(PS_OUT.split("\n")[5] ?? "");
+  assert.ok(server);
   assert.equal(server.ctx, 4096);
   assert.equal(server.port, 1235);
 });

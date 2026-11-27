@@ -1,15 +1,15 @@
-// src/tui.js
+// src/tui.ts
 import { define } from "@opencode/plugin/tui/plugin";
 import { createSignal } from "solid-js";
 import { openSync, existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
 import { spawn } from "node:child_process";
 
-// src/config.js
+// src/config.ts
 import { homedir } from "node:os";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-// src/util.js
+// src/util.ts
 import { execFile } from "node:child_process";
 function run(cmd, args, timeout = 4e3) {
   return new Promise((resolve) => {
@@ -20,9 +20,11 @@ function run(cmd, args, timeout = 4e3) {
 }
 function argOf(tokens, names) {
   for (let i = 0; i < tokens.length; i++) {
-    if (names.includes(tokens[i]) && tokens[i + 1]) return tokens[i + 1];
+    const token = tokens[i];
+    if (token === void 0) continue;
+    if (names.includes(token) && tokens[i + 1]) return tokens[i + 1] ?? null;
     for (const name of names) {
-      if (tokens[i].startsWith(name + "=")) return tokens[i].slice(name.length + 1);
+      if (token.startsWith(name + "=")) return token.slice(name.length + 1);
     }
   }
   return null;
@@ -46,13 +48,13 @@ function fitName(name, max) {
   return name.slice(0, max - 1) + "\u2026";
 }
 function expandHome(value, home) {
-  if (typeof value !== "string" || value.length === 0) return value;
+  if (typeof value !== "string" || value.length === 0) return String(value ?? "");
   if (value === "~") return home;
   if (value.startsWith("~/")) return `${home}/${value.slice(2)}`;
   return value;
 }
 
-// src/config.js
+// src/config.ts
 var HOME = homedir() || process.env.HOME || "";
 var GIB = 1024 ** 3;
 var DEFAULTS = {
@@ -150,17 +152,27 @@ function loadConfig(options = {}) {
     expandHome(String(launchd.plist), HOME),
     join(dirname(modelsDir), `${launchd.label}.plist`)
   ];
-  const config = {
+  const sidebarWidth = Math.max(
+    20,
+    Number(pick(options.sidebarWidth, DEFAULTS.sidebarWidth)) || DEFAULTS.sidebarWidth
+  );
+  return {
     modelsDir,
     bin: options.bin ? expandHome(String(options.bin), HOME) : findServerBin(),
     host: String(pick(options.host, DEFAULTS.host)),
     port: Number(pick(options.port, DEFAULTS.port)) || DEFAULTS.port,
     args: Array.isArray(options.args) ? options.args.map(String) : DEFAULTS.args,
     logFile: expandHome(pick(options.logFile, DEFAULTS.logFile), HOME),
-    refreshMs: Math.max(1e3, Number(pick(options.refreshMs, DEFAULTS.refreshMs)) || DEFAULTS.refreshMs),
-    sidebarWidth: Math.max(20, Number(pick(options.sidebarWidth, DEFAULTS.sidebarWidth)) || DEFAULTS.sidebarWidth),
+    refreshMs: Math.max(
+      1e3,
+      Number(pick(options.refreshMs, DEFAULTS.refreshMs)) || DEFAULTS.refreshMs
+    ),
+    sidebarWidth,
     title: String(pick(options.title, DEFAULTS.title)),
-    logLines: Math.max(5, Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines),
+    logLines: Math.max(
+      5,
+      Number(pick(options.logLines, DEFAULTS.logLines)) || DEFAULTS.logLines
+    ),
     memory: {
       enabled: memory.enabled !== false,
       // Прежний "size" — это footprint без KV; отдельного режима не держим.
@@ -173,14 +185,15 @@ function loadConfig(options = {}) {
     },
     launchd: {
       label: String(launchd.label),
-      plist: plistCandidates.find((path) => existsSync(path)) ?? plistCandidates[0]
-    }
+      plist: plistCandidates.find((path) => existsSync(path)) ?? plistCandidates[0] ?? ""
+    },
+    // Имя модели не должно вылезать за пределы блока: 2 колонки отступа плюс
+    // маркер и промежуток после него.
+    nameMax: sidebarWidth - 4
   };
-  config.nameMax = config.sidebarWidth - 4;
-  return config;
 }
 
-// src/models.js
+// src/models.ts
 import { readdirSync as readdirSync2 } from "node:fs";
 import { join as join2 } from "node:path";
 function listModels(modelsDir) {
@@ -195,7 +208,7 @@ function listModels(modelsDir) {
   }
 }
 
-// src/servers.js
+// src/servers.ts
 import { connect } from "node:net";
 var GIB2 = 1024 ** 3;
 var PS_ARGS = ["-axo", "pid=,rss=,command="];
@@ -204,7 +217,7 @@ function parseServers(psOut) {
   for (const line of String(psOut).split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (!match) continue;
-    const cmd = match[3];
+    const cmd = match[3] ?? "";
     if (!/(^|\s|\/)llama-server(\s|$)/.test(cmd)) continue;
     const tokens = cmd.split(/\s+/);
     const modelPath = argOf(tokens, ["-m", "--model"]);
@@ -262,7 +275,8 @@ function probePort(host, port, timeoutMs = 600) {
   });
 }
 function slotDecoded(slot) {
-  const nextToken = slot?.next_token;
+  const block = slot;
+  const nextToken = block?.next_token;
   const entry = Array.isArray(nextToken) ? nextToken[0] : nextToken;
   return Number(entry?.n_decoded ?? 0);
 }
@@ -274,7 +288,7 @@ function serverDetail(server) {
   return `${rss} \xB7 ${fmtCtx(server.ctx)} \xB7 :${server.port} \xB7 ${server.health}`;
 }
 
-// src/memory.js
+// src/memory.ts
 import { statSync } from "node:fs";
 var GIB3 = 1024 ** 3;
 var MIB = 1024 ** 2;
@@ -283,17 +297,23 @@ function parseVmStat(text) {
   for (const line of String(text ?? "").split("\n")) {
     const match = /^([^:]+):\s+(\d+)/.exec(line.trim());
     if (!match) continue;
-    pages[match[1].trim().replace(/^"|"$/g, "")] = Number(match[2]);
+    const name = (match[1] ?? "").trim().replace(/^"|"$/g, "");
+    pages[name] = Number(match[2]);
   }
   return pages;
 }
 function parseSwapFree(text) {
   const match = /free\s*=\s*([\d.]+)\s*([KMG])/i.exec(String(text ?? ""));
   if (!match) return null;
-  const unit = { K: 1024, M: MIB, G: GIB3 }[match[2].toUpperCase()];
+  const unit = { K: 1024, M: MIB, G: GIB3 }[(match[2] ?? "").toUpperCase()];
+  if (!unit) return null;
   return Math.round(Number(match[1]) * unit);
 }
-function availableBytes({ pages, pageSize, purgeable = true }) {
+function availableBytes({
+  pages,
+  pageSize,
+  purgeable = true
+}) {
   const names = ["Pages free", "Pages inactive", "Pages speculative"];
   if (purgeable) names.push("Pages purgeable");
   const count = names.reduce((sum, name) => sum + (Number(pages?.[name]) || 0), 0);
@@ -312,7 +332,11 @@ function fileSize(path) {
     return 0;
   }
 }
-function estimateNeed({ modelBytes = 0, draftBytes = 0, headroomBytes = 0 }) {
+function estimateNeed({
+  modelBytes = 0,
+  draftBytes = 0,
+  headroomBytes = 0
+}) {
   return Math.max(0, modelBytes) + Math.max(0, draftBytes) + Math.max(0, headroomBytes);
 }
 var KV_BYTES_PER_TOKEN = 64 * 1024;
@@ -323,10 +347,18 @@ function estimateKvBytes(ctx, perToken = KV_BYTES_PER_TOKEN) {
   if (!Number.isFinite(rate) || rate <= 0) return 0;
   return Math.round(tokens * rate);
 }
-function estimateFootprint({ modelBytes = 0, draftBytes = 0, ctx = 0, headroomBytes = 0, kvPerToken }) {
+function estimateFootprint({
+  modelBytes = 0,
+  draftBytes = 0,
+  ctx = 0,
+  headroomBytes = 0,
+  kvPerToken
+}) {
   return estimateNeed({ modelBytes, draftBytes, headroomBytes }) + estimateKvBytes(ctx, kvPerToken);
 }
-async function readMemory({ purgeable = true } = {}) {
+async function readMemory({
+  purgeable = true
+} = {}) {
   const [vmStat, pageSizeRaw, swapRaw] = await Promise.all([
     run("vm_stat", []),
     run("sysctl", ["-n", "hw.pagesize"]),
@@ -342,7 +374,11 @@ async function readMemory({ purgeable = true } = {}) {
     swapFree: parseSwapFree(swapRaw) ?? 0
   };
 }
-function checkMemory({ need, available, minAvailable = 0 }) {
+function checkMemory({
+  need,
+  available,
+  minAvailable = 0
+}) {
   return {
     ok: available >= Math.max(need, minAvailable),
     need,
@@ -355,7 +391,11 @@ async function readPressure() {
   const value = Number(String(raw ?? "").trim());
   return Number.isFinite(value) && value > 0 ? value : null;
 }
-function checkPressure({ pressure, available, minAvailable = 0 }) {
+function checkPressure({
+  pressure,
+  available,
+  minAvailable = 0
+}) {
   if (pressure !== null && pressure !== void 0 && pressure >= PRESSURE_WARNING) {
     return { ok: false, reason: "pressure", pressure, available };
   }
@@ -365,13 +405,15 @@ function checkPressure({ pressure, available, minAvailable = 0 }) {
   return { ok: true, pressure, available };
 }
 
-// src/launchd.js
+// src/launchd.ts
 import { readFileSync } from "node:fs";
-var UID = process.getuid();
+var UID = process.getuid?.() ?? 0;
 function plistInfo(plistPath) {
   try {
     const xml = readFileSync(plistPath, "utf8");
-    const args = [...xml.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((m) => m[1]);
+    const args = [...xml.matchAll(/<string>([\s\S]*?)<\/string>/g)].map(
+      (match) => match[1] ?? ""
+    );
     const modelPath = argOf(args, ["-m", "--model"]);
     if (!modelPath) return null;
     const draftPath = argOf(args, [
@@ -419,7 +461,7 @@ async function unload(config) {
   return { ok: false, error: `agent ${label} is still loaded` };
 }
 
-// src/agents.js
+// src/agents.ts
 var DOT = "\u2022";
 var ROLE_MAX = 10;
 var SEEN_LIMIT = 1;
@@ -437,7 +479,7 @@ function toolOf(part) {
 function tokensOf(message) {
   if (!message) return null;
   const usage = message.tokens;
-  if (!usage || !(usage.output > 0)) return null;
+  if (!usage || !((usage.output ?? 0) > 0)) return null;
   return (usage.input ?? 0) + (usage.output ?? 0) + (usage.reasoning ?? 0) + (usage.cache?.read ?? 0) + (usage.cache?.write ?? 0);
 }
 function formatTokens(value) {
@@ -476,7 +518,7 @@ function toolState(assistant) {
   if (last) return { label: "tool", part: last };
   return { label: null, part: null };
 }
-function statusOf(session, assistant, running) {
+function statusOf(assistant, running) {
   if (running) {
     const hasRunningTool = (assistant?.content ?? []).some(
       (part) => part.type === "tool" && (part.state?.status === "running" || part.state?.status === "streaming")
@@ -494,7 +536,12 @@ function sameName(value, candidates) {
   if (!value) return null;
   return candidates.find((name) => name.toLowerCase() === value) ?? null;
 }
-async function collectAgents({ ctx, serverNames, attempted, since }) {
+async function collectAgents({
+  ctx,
+  serverNames,
+  attempted,
+  since
+}) {
   const groups = /* @__PURE__ */ new Map();
   let sessions;
   try {
@@ -540,7 +587,7 @@ async function collectAgents({ ctx, serverNames, attempted, since }) {
     const modelName = sameName(modelNameOf(session, assistant), serverNames);
     if (!modelName) continue;
     const tool = toolState(assistant);
-    const status = statusOf(session, assistant, running);
+    const status = statusOf(assistant, running);
     const startedAt = session.time?.created ?? assistant?.time?.created ?? Date.now();
     const endedAt = running ? null : assistant?.time?.completed ?? assistant?.time?.created ?? session.time?.updated ?? null;
     const entry = {
@@ -575,7 +622,9 @@ function statusLabel(entry) {
   return entry.status;
 }
 function formatAgentRow(entry, { now, tps = null }) {
-  const duration = formatDuration((entry.running ? now : entry.endedAt ?? now) - entry.startedAt);
+  const duration = formatDuration(
+    (entry.running ? now : entry.endedAt ?? now) - entry.startedAt
+  );
   const rate = entry.running ? formatRate(tps) : null;
   return {
     key: entry.key,
@@ -584,7 +633,7 @@ function formatAgentRow(entry, { now, tps = null }) {
   };
 }
 
-// src/ui.js
+// src/ui.ts
 import { jsx } from "@opentui/solid/jsx-runtime";
 function palette(theme = {}) {
   return {
@@ -661,7 +710,7 @@ function blockElement({
         nameRow,
         jsx("text", {
           wrapMode: "none",
-          children: ("  " + row.detail).replaceAll(" ", "\xA0"),
+          children: ("  " + (row.detail ?? "")).replaceAll(" ", "\xA0"),
           fg: colors.muted
         })
       ]
@@ -702,7 +751,11 @@ function blockElement({
     children: [headerRow, ...body]
   });
 }
-function fallbackElement({ theme, title, message }) {
+function fallbackElement({
+  theme,
+  title,
+  message
+}) {
   const colors = palette(theme);
   return jsx("box", {
     flexDirection: "column",
@@ -717,7 +770,11 @@ function fallbackElement({ theme, title, message }) {
     ]
   });
 }
-function logElement({ theme, title, lines }) {
+function logElement({
+  theme,
+  title,
+  lines
+}) {
   const colors = palette(theme);
   const content = lines.length > 0 ? lines.map(
     (line) => jsx("text", {
@@ -743,7 +800,7 @@ function logElement({ theme, title, lines }) {
   });
 }
 
-// src/tui.js
+// src/tui.ts
 var ERROR_TTL_MS = 1e4;
 var TICK_MS = 400;
 var MEMORY_NOTICE_MS = 5e3;
@@ -777,9 +834,11 @@ var tui_default = define({
       [view, setView] = ctx.storage.store("view", { initial: { open: true } });
     } catch {
       const [open, setOpen] = createSignal(true);
-      view = { get open() {
-        return open();
-      } };
+      view = {
+        get open() {
+          return open();
+        }
+      };
       setView = (mutation) => {
         const draft = { open: open() };
         mutation(draft);
@@ -857,9 +916,10 @@ var tui_default = define({
     }
     function toast(input) {
       const api = ctx.ui?.toast;
+      if (!api) return false;
       try {
         if (typeof api === "function") api(input);
-        else if (api && typeof api.show === "function") api.show(input);
+        else if (typeof api.show === "function") api.show(input);
         else return false;
         return true;
       } catch {
@@ -910,7 +970,7 @@ var tui_default = define({
       if (fromArgs) return Number(fromArgs);
       return plist?.ctx ?? null;
     }
-    async function memoryGuard(model, draftPath, ctx2) {
+    async function memoryGuard(model, draftPath, ctxSize) {
       if (!config.memory.enabled) return true;
       if (bypassNext) {
         bypassNext = false;
@@ -925,28 +985,31 @@ var tui_default = define({
       const mem = await readMemory({ purgeable: config.memory.purgeable });
       if (!mem) return true;
       const available = mem.available + (config.memory.countSwap ? mem.swapFree : 0);
-      let verdict;
+      let ok;
       let message;
       if (config.memory.mode === "pressure") {
-        const pressure = await readPressure();
-        verdict = checkPressure({
-          pressure,
+        const verdict = checkPressure({
+          pressure: await readPressure(),
           available,
           minAvailable: config.memory.minAvailableBytes
         });
+        ok = verdict.ok;
         message = verdict.reason === "pressure" ? `Low memory: system under pressure, ${formatBytes(available)} free` : `Low memory: ${formatBytes(available)} free, ${formatBytes(config.memory.minAvailableBytes)} required`;
       } else {
-        const need = estimateFootprint({
-          modelBytes: fileSize(model.path),
-          draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
-          ctx: ctx2 ?? 0,
-          headroomBytes: config.memory.headroomBytes,
-          kvPerToken: config.memory.kvPerTokenBytes
+        const verdict = checkMemory({
+          need: estimateFootprint({
+            modelBytes: fileSize(model.path),
+            draftBytes: draftPath && draftPath !== model.path ? fileSize(draftPath) : 0,
+            ctx: ctxSize ?? 0,
+            headroomBytes: config.memory.headroomBytes,
+            kvPerToken: config.memory.kvPerTokenBytes
+          }),
+          available
         });
-        verdict = checkMemory({ need, available });
+        ok = verdict.ok;
         message = `Not enough memory: need ${formatBytes(verdict.need)}, ${formatBytes(verdict.available)} free`;
       }
-      if (verdict.ok) return true;
+      if (ok) return true;
       const answer = await askStartAnyway(`${message}. Start anyway?`);
       if (answer === true) {
         toast({
@@ -1045,7 +1108,9 @@ var tui_default = define({
       const runningAgents = [...agentGroups().values()].some(
         (list) => list.some((entry) => entry.running)
       );
-      const server = snapshot().servers.find((item) => item.health === "ready" && item.port);
+      const server = snapshot().servers.find(
+        (item) => item.health === "ready" && item.port
+      );
       if (!server || !runningAgents) {
         rateSamples = [];
         setThroughput(null);
@@ -1055,7 +1120,9 @@ var tui_default = define({
       try {
         const url = `http://${server.host || config.host}:${server.port}/slots`;
         const init = {};
-        if (typeof AbortSignal?.timeout === "function") init.signal = AbortSignal.timeout(1500);
+        if (typeof AbortSignal?.timeout === "function") {
+          init.signal = AbortSignal.timeout(1500);
+        }
         const res = await fetch(url, init);
         if (!res.ok) throw new Error(String(res.status));
         const slots = await res.json();
@@ -1069,8 +1136,11 @@ var tui_default = define({
         const task = slot.id_task ?? null;
         const decoded = slotDecoded(slot);
         rateSamples.push({ task, decoded, at });
-        rateSamples = rateSamples.filter((item) => item.task === task && at - item.at <= 2500);
+        rateSamples = rateSamples.filter(
+          (item) => item.task === task && at - item.at <= 2500
+        );
         const first = rateSamples[0];
+        if (!first) return;
         const seconds = (at - first.at) / 1e3;
         if (rateSamples.length < 2 || seconds < 0.5) return;
         setThroughput(Math.max(0, (decoded - first.decoded) / seconds));
@@ -1091,25 +1161,28 @@ var tui_default = define({
       const snap = snapshot();
       const models = listModels(config.modelsDir);
       const rows = [];
-      const server = input?.sessionID ? ctx.data.session.get(input.sessionID) : null;
-      const activeModel = server?.model?.id ?? null;
+      const session = input?.sessionID ? ctx.data.session.get(input.sessionID) : null;
+      const activeModel = session?.model?.id ?? null;
       const plist = plistInfo(config.launchd.plist);
       const draftFiles = new Set(
         [
-          ...snap.servers.map((s) => s.draftPath ? String(s.draftPath).split("/").pop() : null),
+          ...snap.servers.map(
+            (s) => s.draftPath ? String(s.draftPath).split("/").pop() : null
+          ),
           plist?.draftPath ? String(plist.draftPath).split("/").pop() : null
-        ].filter(Boolean)
+        ].filter((value) => Boolean(value))
       );
       if (models.length === 0) {
         rows.push({ kind: "text", text: `no models in ${config.modelsDir}`, tone: "muted" });
       }
       for (let i = 0; i < models.length; i++) {
         const model = models[i];
+        if (!model) continue;
         const runningServer = serverForModel(model, snap.servers);
         const isDraft = draftFiles.has(model.file);
         const draftOwner = isDraft ? draftOwnerFor(model.file, snap.servers) : null;
         const nested = Boolean(draftOwner && !runningServer);
-        const ownerIndex = nested ? models.findIndex((m) => m.file === draftOwner.model) : -1;
+        const ownerIndex = nested ? models.findIndex((m) => m.file === draftOwner?.model) : -1;
         const marker = nested ? ownerIndex !== -1 && ownerIndex < i ? "\u2191" : "\u2193" : "\u2022";
         const isActive = runningServer && (sameModel(activeModel, runningServer.name) || sameModel(activeModel, runningServer.model));
         const agents = runningServer ? agentRowsFor(runningServer) : [];
@@ -1118,7 +1191,7 @@ var tui_default = define({
         const flagged = Boolean(
           memoryNotice && memoryNotice.file === model.file && memoryNotice.until > Date.now()
         );
-        rows.push({
+        const row = {
           kind: "model",
           model,
           running: Boolean(runningServer),
@@ -1130,14 +1203,16 @@ var tui_default = define({
           name: fitName(model.name, config.nameMax),
           detail: runningServer ? serverDetail(runningServer) : nested ? null : "not running",
           agents
-        });
+        };
+        rows.push(row);
       }
       if (snap.portBusy) {
-        rows.push({
+        const row = {
           kind: "text",
           text: `port :${config.port} is busy`,
           tone: "warn"
-        });
+        };
+        rows.push(row);
       }
       const problem = error();
       if (problem) {

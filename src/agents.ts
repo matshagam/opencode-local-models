@@ -1,5 +1,16 @@
 // Данные о работе агентов по локальной модели. Источник тот же, что у
 // виджета Agents: ctx.data.session (список сессий, их статус и сообщения).
+import type {
+  TuiMessage,
+  TuiPluginContext,
+  TuiSessionInfo,
+  TuiToolPart,
+} from "@opencode/plugin/tui/plugin";
+import type {
+  AgentEntry,
+  AgentRow,
+  AgentStatus,
+} from "./types.ts";
 
 // Мигающий кружок как у строки модели: видно, что работа идёт.
 const DOT = "•";
@@ -7,26 +18,26 @@ const ROLE_MAX = 10;
 // Одна строка на модель: текущая работа или последняя задача.
 const SEEN_LIMIT = 1;
 
-function fit(value, max) {
+function fit(value: unknown, max: number): string {
   const text = String(value ?? "");
   return text.length > max ? `${text.slice(0, max - 1)}~` : text;
 }
 
 // Роль: суффикс "(@fixer subagent)" в заголовке либо поле agent.
-export function roleOf(session) {
+export function roleOf(session: TuiSessionInfo): string {
   const fromTitle = (session.title ?? "").match(/\(@([^\s()]+)\s+subagent\)\s*$/)?.[1];
   return fit(fromTitle ?? session.agent ?? "agent", ROLE_MAX);
 }
 
 // Текущий или последний использованный инструмент: только имя.
-export function toolOf(part) {
+export function toolOf(part: TuiToolPart | null | undefined): string {
   return part?.name ?? "";
 }
 
-function tokensOf(message) {
+function tokensOf(message: TuiMessage | null | undefined): number | null {
   if (!message) return null;
   const usage = message.tokens;
-  if (!usage || !(usage.output > 0)) return null;
+  if (!usage || !((usage.output ?? 0) > 0)) return null;
   return (
     (usage.input ?? 0) +
     (usage.output ?? 0) +
@@ -36,7 +47,7 @@ function tokensOf(message) {
   );
 }
 
-export function formatTokens(value) {
+export function formatTokens(value: number | null | undefined): string {
   if (value === null || value === undefined) return "-";
   if (value >= 1e6) return `${Math.round(value / 1e6)}m`;
   if (value >= 1000) return `${Math.round(value / 1000)}k`;
@@ -44,13 +55,13 @@ export function formatTokens(value) {
 }
 
 // Скорость генерации для running-строки: "42 t/s", крупные значения — "1.2k t/s".
-export function formatRate(tps) {
+export function formatRate(tps: number | null | undefined): string | null {
   if (tps === null || tps === undefined || !Number.isFinite(tps) || tps < 0) return null;
   if (tps >= 1000) return `${(tps / 1000).toFixed(1)}k t/s`;
   return `${Math.round(tps)} t/s`;
 }
 
-export function formatDuration(ms) {
+export function formatDuration(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return "-";
   const total = Math.floor(ms / 1000);
   const hours = Math.floor(total / 3600);
@@ -60,15 +71,18 @@ export function formatDuration(ms) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function blinking(tick) {
+export function blinking(tick: number): string {
   return Math.abs(Math.floor(tick)) % 2 === 0 ? DOT : " ";
 }
 
-function lastAssistant(messages) {
+function lastAssistant(messages: TuiMessage[]): TuiMessage | null {
   return messages.findLast((message) => message.type === "assistant") ?? null;
 }
 
-function toolState(assistant) {
+function toolState(assistant: TuiMessage | null): {
+  label: string | null;
+  part: TuiToolPart | null;
+} {
   const tools = (assistant?.content ?? []).filter((part) => part.type === "tool");
   const current = tools.findLast(
     (part) => part.state?.status === "running" || part.state?.status === "streaming"
@@ -80,7 +94,7 @@ function toolState(assistant) {
 }
 
 // Статус как в виджете Agents: tool / thinking / done / idle.
-function statusOf(session, assistant, running) {
+function statusOf(assistant: TuiMessage | null, running: boolean): AgentStatus {
   if (running) {
     const hasRunningTool = (assistant?.content ?? []).some(
       (part) =>
@@ -93,12 +107,12 @@ function statusOf(session, assistant, running) {
   return "idle";
 }
 
-function modelNameOf(session, assistant) {
+function modelNameOf(session: TuiSessionInfo, assistant: TuiMessage | null): string {
   const id = assistant?.model?.id ?? session.model?.id ?? "";
-  return String(id).split("/").pop().toLowerCase();
+  return String(id).split("/").pop()!.toLowerCase();
 }
 
-function sameName(value, candidates) {
+function sameName(value: string | null, candidates: string[]): string | null {
   if (!value) return null;
   return candidates.find((name) => name.toLowerCase() === value) ?? null;
 }
@@ -107,9 +121,19 @@ function sameName(value, candidates) {
 // serverNames — имена запущенных локальных моделей (alias из --alias).
 // since — время старта плагина: работа до него не показывается, поэтому после
 // рестарта TUI блок пуст, пока не начнётся новая задача.
-export async function collectAgents({ ctx, serverNames, attempted, since }) {
-  const groups = new Map();
-  let sessions;
+export async function collectAgents({
+  ctx,
+  serverNames,
+  attempted,
+  since,
+}: {
+  ctx: TuiPluginContext;
+  serverNames: string[];
+  attempted: Set<string>;
+  since: number;
+}): Promise<Map<string, AgentEntry[]>> {
+  const groups = new Map<string, AgentEntry[]>();
+  let sessions: TuiSessionInfo[];
   try {
     sessions = ctx.data.session.list();
   } catch {
@@ -138,7 +162,7 @@ export async function collectAgents({ ctx, serverNames, attempted, since }) {
       running = false;
     }
 
-    let messages = [];
+    let messages: TuiMessage[] = [];
     try {
       messages = ctx.data.session.message.list(session.id);
     } catch {
@@ -160,12 +184,15 @@ export async function collectAgents({ ctx, serverNames, attempted, since }) {
     if (!modelName) continue;
 
     const tool = toolState(assistant);
-    const status = statusOf(session, assistant, running);
+    const status = statusOf(assistant, running);
     const startedAt = session.time?.created ?? assistant?.time?.created ?? Date.now();
     const endedAt = running
       ? null
-      : (assistant?.time?.completed ?? assistant?.time?.created ?? session.time?.updated ?? null);
-    const entry = {
+      : (assistant?.time?.completed ??
+        assistant?.time?.created ??
+        session.time?.updated ??
+        null);
+    const entry: AgentEntry = {
       key: session.id,
       modelName,
       role: roleOf(session),
@@ -195,7 +222,7 @@ export async function collectAgents({ ctx, serverNames, attempted, since }) {
 const STATUS_MAX = 8;
 
 // Для tool показываем имя инструмента: "shell", "read", "edit".
-function statusLabel(entry) {
+function statusLabel(entry: AgentEntry): string {
   if (entry.status === "tool") return fit(entry.tool || "tool", STATUS_MAX);
   if (entry.status === "thinking") return "think";
   return entry.status;
@@ -204,8 +231,13 @@ function statusLabel(entry) {
 // Строка агента для сайдбара: "[fixer] think 00:29" или, пока шаг идёт,
 // "[fixer] think 42 t/s 00:29": в running-строке место токенов занимает
 // живая скорость генерации, потому что токенов у незавершённого шага ещё нет.
-export function formatAgentRow(entry, { now, tps = null }) {
-  const duration = formatDuration((entry.running ? now : (entry.endedAt ?? now)) - entry.startedAt);
+export function formatAgentRow(
+  entry: AgentEntry,
+  { now, tps = null }: { now: number; tps?: number | null }
+): AgentRow {
+  const duration = formatDuration(
+    (entry.running ? now : (entry.endedAt ?? now)) - entry.startedAt
+  );
   const rate = entry.running ? formatRate(tps) : null;
   return {
     key: entry.key,

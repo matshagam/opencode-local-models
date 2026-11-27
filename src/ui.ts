@@ -1,6 +1,22 @@
 import { jsx } from "@opentui/solid/jsx-runtime";
+import type { TuiTheme } from "@opencode/plugin/tui/plugin";
+import type {
+  BlockRow,
+  ModelInfo,
+  PluginConfig,
+} from "./types.ts";
 
-export function palette(theme = {}) {
+export interface Palette {
+  base: string;
+  muted: string;
+  success: string;
+  error: string;
+  warn: string;
+  border: string;
+  background: string;
+}
+
+export function palette(theme: TuiTheme = {}): Palette {
   return {
     base: theme.text?.base ?? "#ffffff",
     muted: theme.text?.muted ?? "#9a9a9a",
@@ -22,7 +38,15 @@ export function blockElement({
   onToggle,
   onRow,
   onView,
-}) {
+}: {
+  config: PluginConfig;
+  theme: TuiTheme;
+  open: boolean;
+  rows: BlockRow[];
+  onToggle: () => void;
+  onRow: (model: ModelInfo) => void;
+  onView?: (key: string) => void;
+}): unknown {
   const colors = palette(theme);
 
   const headerRow = jsx("box", {
@@ -91,7 +115,7 @@ export function blockElement({
         nameRow,
         jsx("text", {
           wrapMode: "none",
-          children: ("  " + row.detail).replaceAll(" ", "\u00A0"),
+          children: ("  " + (row.detail ?? "")).replaceAll(" ", "\u00A0"),
           fg: colors.muted,
         }),
       ],
@@ -137,7 +161,15 @@ export function blockElement({
   });
 }
 
-export function fallbackElement({ theme, title, message }) {
+export function fallbackElement({
+  theme,
+  title,
+  message,
+}: {
+  theme: TuiTheme;
+  title: string;
+  message: string;
+}): unknown {
   const colors = palette(theme);
   return jsx("box", {
     flexDirection: "column",
@@ -153,7 +185,15 @@ export function fallbackElement({ theme, title, message }) {
   });
 }
 
-export function logElement({ theme, title, lines }) {
+export function logElement({
+  theme,
+  title,
+  lines,
+}: {
+  theme: TuiTheme;
+  title: string;
+  lines: string[];
+}): unknown {
   const colors = palette(theme);
   const content =
     lines.length > 0
