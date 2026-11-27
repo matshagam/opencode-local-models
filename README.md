@@ -25,7 +25,7 @@ arguments and shown as nested (arrow → main model) instead of a separate serve
 Under a running model the block shows one row for the session working on it
 now, or the most recent one: `[role]`, status, tokens and duration, with `[view]` at the
 right edge to open that session. While a step is running the token counter is
-replaced by live generation speed (`[fixer] think 42/s 01:18`), read from
+replaced by live generation speed (`[fixer] think 42t/s 01:18`), read from
 `/slots` (`n_decoded` delta over a ~2 s window); once the step finishes it goes
 back to tokens (`5k`). Speed is only requested while an agent is running on a
 ready local server. While a task runs, the model's own dot blinks every 400 ms.
