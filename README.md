@@ -71,8 +71,10 @@ is required. Before publishing, the same file can point at the checkout:
 
 ## Options
 
-All options are optional; defaults target a macOS setup with llama.cpp in
-`~/llm`.
+All options are optional; the defaults target macOS. `bin` is found
+automatically: `~/llm/bin/<version>/llama-server` (newest version first), then
+`PATH`, then Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`). Set `bin`
+explicitly to override the search.
 
 ```json
 {
@@ -81,10 +83,9 @@ All options are optional; defaults target a macOS setup with llama.cpp in
       "package": "@matshagam/opencode-local-models",
       "options": {
         "modelsDir": "~/llm/models",
-        "bin": "~/llm/bin/llama-2.73.0/llama-server",
         "host": "127.0.0.1",
         "port": 1234,
-        "args": ["-c", "12288", "-ngl", "38", "-fa", "on", "-np", "1", "--jinja"],
+        "args": ["-c", "12288", "-ngl", "99", "-fa", "on", "-np", "1", "--jinja"],
         "logFile": "~/llm/llama-server.log",
         "refreshMs": 5000,
         "sidebarWidth": 40,
@@ -111,10 +112,10 @@ All options are optional; defaults target a macOS setup with llama.cpp in
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `modelsDir` | `~/llm/models` | Directory scanned for `*.gguf` |
-| `bin` | `~/llm/bin/llama-2.73.0/llama-server` | `llama-server` binary |
+| `bin` | auto | `llama-server` binary: `~/llm/bin/*/llama-server` (newest), then `PATH`, then Homebrew |
 | `host` | `127.0.0.1` | Host for `/health` |
 | `port` | `1234` | llama.cpp server port |
-| `args` | `-c 12288 -ngl 38 -fa on -np 1 -ctk q8_0 -ctv q8_0 --jinja` | Extra args for spawned servers |
+| `args` | `-c 12288 -ngl 99 -fa on -np 1 -ctk q8_0 -ctv q8_0 --jinja` | Extra args for spawned servers |
 | `logFile` | `~/llm/llama-server.log` | Log file, `/local-models-log` shows its tail |
 | `refreshMs` | `5000` | Poll interval |
 | `sidebarWidth` | `40` | Sidebar width in columns (name truncation) |
