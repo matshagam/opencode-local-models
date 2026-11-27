@@ -154,11 +154,13 @@ explicitly to override the search.
     memory is below `minAvailableGb`. Coarse: pressure is 1 right up to the
     moment a large batch runs out of contiguous GPU memory.
   - The legacy `size` value maps to `footprint`.
-- On a refusal the model does not start, already running servers are left
-  alone, the marker left of the name blinks red for 5 s and a toast shows the
-  numbers (`Not enough memory: need 15.9G, 11.0G free`, or
-  `Low memory: 1.8G free, 2.0G required` in `pressure` mode). Unloading is
-  never blocked, `/start-anyway-local-model` skips the guard once, and a failed
+- On a refusal a modal dialog shows the numbers (`Not enough memory: need
+  15.9G, 11.0G free`, or `Low memory: 1.8G free, 2.0G required` in `pressure`
+  mode) and asks `Start anyway?` with **Yes / No**. Yes starts the model
+  without the check; No leaves it stopped and blinks the marker left of the
+  name red for 5 s. If the dialog API is unavailable, the same text appears as
+  an error toast instead. Unloading is never blocked,
+  `/start-anyway-local-model` skips the guard once, and a failed
   `vm_stat`/`sysctl` read lets the start proceed.
 - The plist is `launchd.plist` when it exists, otherwise `<modelsDir>/../<label>.plist`.
   A plist kept next to the models therefore still supplies the draft model and

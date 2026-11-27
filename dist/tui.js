@@ -874,6 +874,25 @@ var tui_default = define({
         duration: MEMORY_NOTICE_MS
       });
     }
+    let confirming = false;
+    async function askStartAnyway(message) {
+      const dialog = ctx.ui?.dialog;
+      if (!dialog || typeof dialog.confirm !== "function") return null;
+      if (confirming) return null;
+      confirming = true;
+      try {
+        const answer = await dialog.confirm({
+          title: config.title,
+          message,
+          label: { confirm: "Yes", cancel: "No" }
+        });
+        return answer === true;
+      } catch {
+        return null;
+      } finally {
+        confirming = false;
+      }
+    }
     function ctxFor(servers, plist) {
       const live = servers.find((server) => Number(server.ctx) > 0);
       if (live) return Number(live.ctx);
@@ -918,8 +937,18 @@ var tui_default = define({
         message = `Not enough memory: need ${formatBytes(verdict.need)}, ${formatBytes(verdict.available)} free`;
       }
       if (verdict.ok) return true;
+      const answer = await askStartAnyway(`${message}. Start anyway?`);
+      if (answer === true) {
+        toast({
+          variant: "warning",
+          title: config.title,
+          message: "Starting without the memory check",
+          duration: MEMORY_NOTICE_MS
+        });
+        return true;
+      }
       setNotice({ file: model.file, until: Date.now() + MEMORY_NOTICE_MS });
-      if (!toast({ variant: "error", title: config.title, message, duration: MEMORY_NOTICE_MS })) {
+      if (answer === null && !toast({ variant: "error", title: config.title, message, duration: MEMORY_NOTICE_MS })) {
         fail(message);
       }
       return false;
