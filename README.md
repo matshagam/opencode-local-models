@@ -179,10 +179,17 @@ explicitly to override the search.
 
 ## Development
 
+Source is TypeScript. The host API is declared locally in
+`src/opencode.d.ts`: the published `@opencode-ai/plugin` types describe an older
+runtime (`ui.DialogConfirm`, `ui.dialog.replace`, `keybind`) than the one the
+plugin actually runs on (`ui.dialog.confirm`, `keymap.layer`), so they are not
+used. `node --test` runs the `.ts` tests directly (Node strips types, >= 22.18).
+
 ```sh
 npm install
-npm test           # node --test: memory parser and thresholds
-npm run build      # esbuild -> dist/tui.js
+npm run typecheck  # tsc --noEmit for src and tests
+npm test           # node --test test/*.test.ts
+npm run build      # esbuild src/tui.ts -> dist/tui.js
 ```
 
 `dist/tui.js` is the plugin entry point (`./tui` export). `solid-js`,
